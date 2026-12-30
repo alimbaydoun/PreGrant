@@ -124,8 +124,6 @@ struct RecoveryView: View {
         if let url = source.download {
             if source == .appStore {
                 Text("Open your account in the App Store to find previous purchases.")
-            }
-            if source == .appStore {
                 Button("Open App Store") { showStore(url) }.buttonStyle(.borderedProminent)
             } else if let website = WebDestination(rawValue: url.absoluteString) {
                 Button("Visit " + website.host) {

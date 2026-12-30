@@ -10,7 +10,7 @@ Use macOS with full Xcode selected, Swift 6 and a macOS SDK supporting a 15.0 de
 | `make app` | Builds and ad hoc signs `dist/PreGrant.app` |
 | `make dmg` | Rebuilds the local app and creates `dist/PreGrant-local.dmg` with an Applications shortcut |
 
-Both local builds are for private testing. Each replaces the corresponding generated output. Packaging checks the plist, arm64 and x86_64 slices, each slice's minimum macOS version and the app signature. CI runs tests and builds the local app with read-only repository permissions. It has no release step.
+Both local builds are for private testing. Each replaces the corresponding generated output. Packaging checks the plist, arm64 and x86_64 slices, each slice's minimum macOS version and the app signature. CI runs tests and builds the local app with read-only repository permissions. Keep checkout pinned to a reviewed commit and credential persistence disabled. CI has no release step or signing secrets.
 
 ## Produce a distribution candidate
 
@@ -45,8 +45,8 @@ Record each result against the exact candidate digest, OS build, hardware archit
 
 Use disposable test accounts, fixtures and backed-up test data. Repeat on each supported macOS version.
 
-- Start on the overview and on a permission detail. Confirm Standard is the default, Clean shows a backup warning, and switching modes never launches an uninstaller. Try a damaged app without readable metadata.
-- Check verified download sources, App Store receipt handling, and an unknown developer. Never infer an installer from an arbitrary Info.plist URL.
-- Check Zoom's menu instructions and a same-team companion. Test with neither cleaner, each supported cleaner alone, and both installed. Verify the app path and related file choices before cancelling. A change to a cleaner version requires rechecking the review behavior and updating the allowlist and tests together.
+- Start on the overview and on a permission detail. Confirm Standard is the default, Clean shows a backup warning, and switching modes never launches an uninstaller. Try a damaged app without readable metadata. Check that unverified copies offer no launch, reset, removal or cleaner action. Repeat with nested, remote and shared writable locations. Check the displayed filename and path with long names and invisible characters.
+- Check verified download sources, App Store receipt handling, and an unknown developer. Compare each displayed host with the fixed destination and check the final page in the browser. Never infer an installer from an arbitrary Info.plist URL. Confirm Settings opens the intended Apple app or shows manual steps.
+- Check Zoom's menu instructions. Nearby executables with uninstaller names must never appear as suggested actions. Test without a cleaner and with a single verified AppCleaner 3.7.0 build 4485. Confirm the correct target in review, then cancel and verify no file changes. Repeat with duplicate installations, a mismatched build and a changed receiver. Handoff must be unavailable or stop. Keep Pearcleaner and new builds disabled until a signed copy passes the same checks and the allowlist and tests are updated together.
 - Quit a disposable signed app. Cancel Move App Only to Trash, verify the app remains, then repeat and confirm. Verify that only that copy reached Trash and its settings and privacy decisions remain. Test a running app, duplicate registrations, aliases, system apps, and replacement while the confirmation is open.
 - Replace a disposable app in place, then install at a different location. Check both paths to a fresh checklist. Verify no automatic launch or reset.

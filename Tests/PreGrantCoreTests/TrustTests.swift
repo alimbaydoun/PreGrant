@@ -2,6 +2,15 @@ import XCTest
 @testable import PreGrantCore
 
 final class TrustTests: XCTestCase {
+    func testKnownPublisherIdentityIsRequired() {
+        XCTAssertTrue(VerifiedCopy.publisherMatches("us.zoom.xos", team: "BJ4HAAB9B3"))
+        for id in ["us.zoom.xos", "com.obsproject.obs-studio", "COM.RAYCAST.MACOS",
+                   "net.freemacsoft.AppCleaner", "com.alienator88.Pearcleaner",
+                   "com.apple.Preview", "com.alimbaydoun.PreGrant"] {
+            XCTAssertFalse(VerifiedCopy.publisherMatches(id, team: "OTHERTEAM1"))
+        }
+    }
+
     func testExactWebCatalog() {
         XCTAssertEqual(Set(WebDestination.allCases.map(\.rawValue)), [
             "https://zoom.us/download", "https://obsproject.com/download", "https://www.raycast.com/",

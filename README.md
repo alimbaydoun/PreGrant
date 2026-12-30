@@ -27,7 +27,15 @@ PreGrant uses the bundle ID, verified signing team and version to choose a guide
 
 PreGrant lists apps in common Applications folders. Only the app you choose gets scanned. It inspects local metadata, entitlements, selected binary strings and nested components without running the target. Large or unreadable components can leave gaps. Open **Scan details** for warnings and **Why this appears** for evidence.
 
-A clue can belong to an optional feature or shared library. A scan cannot predict every request or verify another app's current grants. PreGrant uses offline signature checks for guide matching. It does not assess the app's safety, collect telemetry, edit privacy databases, install profiles or require disabling SIP.
+A clue can belong to an optional feature or shared library. A scan cannot predict every request or verify another app's current grants. PreGrant checks signatures locally. A valid signature identifies a publisher and helps detect changes. It cannot tell you whether an app is safe. PreGrant collects no telemetry, edits no privacy databases and requires neither Full Disk Access nor changes to SIP.
+
+### What happens when a check fails
+
+PreGrant shows the filename and path and checks the selected installation again before launch, reset, removal or cleaner review. Direct actions require a verified copy immediately inside `/Applications` or `~/Applications`. Apple platform apps in `/System/Applications` have separate identity checks and no reset or removal actions.
+
+If PreGrant can't verify a copy, **Scan only** shows the clues it could read. Use **Show in Finder** to inspect the file or **Reinstall Help** for recovery instructions when available. After replacing an app, scan it again. PreGrant never starts a replacement automatically.
+
+Web buttons show the destination domain. Only [fixed HTTPS addresses](Sources/PreGrantCore/Destinations.swift) can open in the browser. PreGrant never takes links from an app's metadata or downloads installers. Settings shortcuts use a separate list of panes and target Apple's System Settings app.
 
 ### Reset one permission
 
@@ -35,7 +43,7 @@ Select the permission, open the **…** menu and choose **Reset**. Confirm only 
 
 ## Uninstall or reinstall
 
-Open **…** on the checklist or overview. If an app is too damaged to scan, choose **Reinstall App** on the error screen.
+Open **…** on the checklist or overview. For a damaged copy, look for **Reinstall Help** in the scan results.
 
 - **Reinstall App → Standard** starts with a replacement install. Use this first to keep settings where possible.
 - **Reinstall App → Clean** shows removal options alongside the installation source. Back up local data first. Review any related files before confirming in a cleaner.
@@ -43,11 +51,13 @@ Open **…** on the checklist or overview. If an app is too damaged to scan, cho
 
 ![Clean reinstall of OBS Studio](docs/Recovery.png)
 
-PreGrant recognizes Zoom's built-in uninstaller and checks for a same-developer companion named “Uninstall AppName.app” or “AppName Uninstaller.app” beside the target. It can also open a related-files review in an installed, recognized copy of [AppCleaner](https://freemacsoft.net/appcleaner/) 3.7 or [Pearcleaner](https://github.com/alienator88/Pearcleaner/blob/5.4.3/Pearcleaner/Logic/DeepLink.swift) 5.4.3. The cleaner receives the selected app's path and handles any related file removal. Check its selected files carefully. Both cleaners are optional.
+For verified Zoom installations, PreGrant shows Zoom's own uninstall steps. For other apps, look for instructions from the developer. PreGrant never picks an uninstaller by filename.
+
+For optional related-file review, PreGrant can pass the selected app's path to a single verified installation of [AppCleaner](https://freemacsoft.net/appcleaner/) 3.7.0 (build 4485). Review each selection before proceeding. The cleaner controls what it removes. Other builds and Pearcleaner remain disabled pending review and cancellation testing.
 
 PreGrant only offers direct removal for verified third-party apps directly inside /Applications or ~/Applications. Quit the app first. If multiple registered copies could share data, PreGrant withholds cleaner actions. For unverified, nested or damaged copies, use Finder and the developer’s removal instructions. System apps under /System and PreGrant itself are excluded.
 
-Use the official link for a recognized build of Zoom, OBS Studio or Raycast. PreGrant checks for an App Store receipt for other apps. Otherwise use the original trusted installer. You complete the installation yourself. Keep the recovery window open and choose **Check Permissions** when the replacement is in place, or **Choose Installed App** if its location changed. PreGrant never treats removal as a permission reset.
+Use the official link for a recognized build of Zoom, OBS Studio or Raycast. An App Store receipt is only a hint to check your purchases. Otherwise use the original trusted installer. You complete the installation yourself. Keep the recovery window open and choose **Check Permissions** when the replacement is in place, or **Choose Installed App** if its location changed. PreGrant never treats removal as a permission reset.
 
 ## Build locally
 

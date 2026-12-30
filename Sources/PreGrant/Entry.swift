@@ -47,6 +47,7 @@ final class Coordinator: NSObject, NSApplicationDelegate, ObservableObject {
         return guide ?? (target.verification == nil ? target.filename : target.name)
     }
     var launchTitle: String {
+        if opening { return "Checking…" }
         let name = guide == "Zoom Workplace" ? "Zoom" : displayName
         return (isRunning ? "Show " : "Open ") + (name.count > 18 ? "App" : name)
     }
@@ -63,6 +64,7 @@ final class Coordinator: NSObject, NSApplicationDelegate, ObservableObject {
 
     func recover(_ mode: RecoverySession.Mode) {
         guard canRecover, let target, let stamp else { return }
+        if mode == .uninstall && target.verification?.team == nil { return }
         visiting = nil
         recovery = RecoverySession(target: RecoveryTarget(app: target, stamp: stamp), mode: mode)
     }
@@ -208,7 +210,12 @@ final class Coordinator: NSObject, NSApplicationDelegate, ObservableObject {
             do {
                 let settings = try await VerifiedCopy.systemApp(SettingsDestination.application,
                                                                  id: "com.apple.systempreferences")
-                guard original == token, settings.current else { return }
+                guard original == token else { return }
+                guard settings.current, target?.verification?.current == true else {
+                    visiting = nil
+                    message = "The selected copy changed. Scan the app again first."
+                    return
+                }
                 let config = NSWorkspace.OpenConfiguration()
                 config.allowsRunningApplicationSubstitution = false
                 _ = try await NSWorkspace.shared.open([url], withApplicationAt: settings.url, configuration: config)

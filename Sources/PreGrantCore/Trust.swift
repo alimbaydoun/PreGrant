@@ -12,7 +12,7 @@ public enum DisplayText {
             default: return String(scalar)
             }
         }.joined()
-        return cleaned + (value.unicodeScalars.count > limit ? "…" : "")
+        return cleaned + (value.unicodeScalars.prefix(limit + 1).count > limit ? "…" : "")
     }
 }
 
@@ -78,6 +78,18 @@ public struct VerifiedCopy: Equatable, Sendable {
         LocalInstallation.permitted(url) && stamp == InstallationStamp(url)
     }
 
+    /// A familiar product identifier alone must never establish the publisher.
+    static func publisherMatches(_ id: String, team: String) -> Bool {
+        switch id.lowercased() {
+        case "us.zoom.xos": return team == "BJ4HAAB9B3"
+        case "com.obsproject.obs-studio": return team == "2MMRE5MTB8"
+        case "com.raycast.macos": return team == "SY64MV22J9"
+        case "net.freemacsoft.appcleaner": return team == "X85ZX835W9"
+        case "com.alienator88.pearcleaner": return team == "BK8443AXLU"
+        default: return !id.lowercased().hasPrefix("com.apple.") && id.lowercased() != "com.alimbaydoun.pregrant"
+        }
+    }
+
     public static func inspect(_ url: URL) -> VerifiedCopy? {
         guard !Task.isCancelled, LocalInstallation.permitted(url), let stamp = InstallationStamp(url) else { return nil }
         var object: SecStaticCode?
@@ -109,7 +121,7 @@ public struct VerifiedCopy: Equatable, Sendable {
         let team = signing[kSecCodeInfoTeamIdentifier as String] as? String
         if !platform {
             guard let team, team.range(of: #"\A[A-Z0-9]{10}\z"#, options: .regularExpression) != nil,
-                  !id.lowercased().hasPrefix("com.apple."), id.lowercased() != "com.alimbaydoun.pregrant"
+                  publisherMatches(id, team: team)
             else { return nil }
         }
         let copy = VerifiedCopy(url: url, stamp: stamp, bundleID: id, team: platform ? nil : team,

@@ -238,12 +238,13 @@ struct ScanOnlyView: View {
                 Label("Scan only", systemImage: "info.circle").font(.headline)
                 Text(model.scanFailure ?? "PreGrant couldn’t verify this copy in an Applications folder. Check its source before granting access.")
                     .fixedSize(horizontal: false, vertical: true)
-                Text(verbatim: app.displayPath).textSelection(.enabled).foregroundStyle(.secondary)
             }.padding(20)
             Divider()
             List(model.steps) { item in
-                Label(item.title, systemImage: item.symbol)
-                Text(item.purpose).foregroundStyle(.secondary)
+                HStack(spacing: 12) {
+                    Label(item.title, systemImage: item.symbol).frame(width: 200, alignment: .leading)
+                    Text(item.purpose).foregroundStyle(.secondary)
+                }.padding(.vertical, 5)
             }.overlay {
                 if model.steps.isEmpty { Text("No permission clues found").foregroundStyle(.secondary) }
             }
