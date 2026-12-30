@@ -1,6 +1,6 @@
 # PreGrant
 
-Check a Mac app's privacy permissions before a meeting, recording or other work. PreGrant looks for features that might ask for access and shows where to try them while you still have time to restart the app.
+Prepare permissions, troubleshoot access, uninstall an app or reinstall a fresh copy from one Mac utility. PreGrant looks for features that might ask for access and shows where to try them while you still have time to restart the app.
 
 **1.0 is in development for macOS 15, 26 and 27.** Source is available under the MIT License. A signed, notarized download has yet to ship.
 
@@ -32,6 +32,22 @@ A clue can belong to an optional feature or shared library. A scan cannot predic
 ### Reset one permission
 
 Select the permission, open the **…** menu and choose **Reset**. Confirm only if you want macOS to forget the prior choice. PreGrant uses the system's tccutil with one supported service and one bundle ID. It declines ambiguous installations and unverified identities. Other copies sharing the identifier could be affected. A reset can let the app ask again and may require reopening it. There is no reset-all option.
+
+## Uninstall or reinstall
+
+Open **…** on the checklist or overview. If an app is too damaged to scan, choose **Reinstall App** on the error screen.
+
+- **Reinstall App → Standard** starts with a replacement install. Use this first to keep settings where possible.
+- **Reinstall App → Clean** shows removal options alongside the installation source. Back up local data first. Review any related files before confirming in a cleaner.
+- **Uninstall App** suggests a method for this copy. **Other Options** shows alternatives. **Move App Only to Trash** requires confirmation and leaves related files alone.
+
+![Clean reinstall of OBS Studio](docs/Recovery.png)
+
+PreGrant recognizes Zoom's built-in uninstaller and checks for a same-developer companion named “Uninstall AppName.app” or “AppName Uninstaller.app” beside the target. It can also open a related-files review in an installed, recognized copy of [AppCleaner](https://freemacsoft.net/appcleaner/) 3.7 or [Pearcleaner](https://github.com/alienator88/Pearcleaner/blob/5.4.3/Pearcleaner/Logic/DeepLink.swift) 5.4.3. The cleaner receives the selected app's path and handles any related file removal. Check its selected files carefully. Both cleaners are optional.
+
+PreGrant only offers direct removal for verified third-party apps directly inside /Applications or ~/Applications. Quit the app first. If multiple registered copies could share data, PreGrant withholds cleaner actions. For unverified, nested or damaged copies, use Finder and the developer’s removal instructions. System apps under /System and PreGrant itself are excluded.
+
+Use the official link for a recognized build of Zoom, OBS Studio or Raycast. PreGrant checks for an App Store receipt for other apps. Otherwise use the original trusted installer. You complete the installation yourself. Keep the recovery window open and choose **Check Permissions** when the replacement is in place, or **Choose Installed App** if its location changed. PreGrant never treats removal as a permission reset.
 
 ## Build locally
 

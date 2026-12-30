@@ -9,24 +9,26 @@ struct ChecklistView: View {
 
     var body: some View {
         HStack(spacing: 0) {
-            VStack(spacing: 0) {
-                List(selection: Binding(get: { model.progress.current }, set: { model.select($0) })) {
-                    group("Before launch", steps: model.steps.filter(\.beforeLaunch))
-                    group("In the app", steps: model.steps.filter { !$0.beforeLaunch })
-                }
-                .listStyle(.sidebar)
-                .environment(\.defaultMinListRowHeight, 30)
+            if !model.steps.isEmpty {
+                VStack(spacing: 0) {
+                    List(selection: Binding(get: { model.progress.current }, set: { model.select($0) })) {
+                        group("Before launch", steps: model.steps.filter(\.beforeLaunch))
+                        group("In the app", steps: model.steps.filter { !$0.beforeLaunch })
+                    }
+                    .listStyle(.sidebar)
+                    .environment(\.defaultMinListRowHeight, 30)
+                    Divider()
+                    Button { model.select(nil) } label: {
+                        HStack {
+                            Label("Overview", systemImage: "list.bullet")
+                            Spacer()
+                            Text("\(model.progress.status.count) of \(model.steps.count) reviewed")
+                                .font(.callout).monospacedDigit().foregroundStyle(.secondary)
+                        }.contentShape(Rectangle())
+                    }.buttonStyle(.plain).padding(.horizontal, 16).frame(height: 52)
+                }.frame(width: 255).background(.bar)
                 Divider()
-                Button { model.select(nil) } label: {
-                    HStack {
-                        Label("Overview", systemImage: "list.bullet")
-                        Spacer()
-                        Text("\(model.progress.status.count) of \(model.steps.count) reviewed")
-                            .font(.callout).monospacedDigit().foregroundStyle(.secondary)
-                    }.contentShape(Rectangle())
-                }.buttonStyle(.plain).padding(.horizontal, 16).frame(height: 52)
-            }.frame(width: 255).background(.bar)
-            Divider()
+            }
             if let item = model.step {
                 Detail(model: model, app: app, item: item).id(item.id)
             } else {
@@ -84,7 +86,7 @@ struct ChecklistView: View {
                 Text(model.scanFailure ?? "Try the features you use before starting work. Some permissions only appear when the app asks.")
                     .foregroundStyle(.secondary)
                 if model.scanFailure != nil {
-                    Button("Reinstall App…") { model.recover(.reinstall) }
+                    Button("Reinstall App…") { model.recover(.reinstall) }.disabled(!model.canRecover)
                 } else if !app.warnings.isEmpty {
                     Button("Review scan limits") { showScan = true }.buttonStyle(.link)
                 }

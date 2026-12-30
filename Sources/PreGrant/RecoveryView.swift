@@ -61,7 +61,7 @@ struct RecoveryView: View {
                             .onChange(of: clean) { _, _ in feedback = nil }
                     }
                     if removal { removalActions }
-                    if reinstall && !replaced {
+                    if reinstall && (!replaced || missing) {
                         if removal { Divider() }
                         installActions
                     }
@@ -219,8 +219,9 @@ struct RecoveryView: View {
     private func refresh() {
         guard model.recovery?.id == session.id else { return }
         let stamp = InstallationStamp(app.url)
-        if stamp == nil { missing = true }
-        else {
+        if stamp == nil {
+            missing = true
+        } else {
             if missing || stamp != target.stamp { replaced = true }
             missing = false
         }

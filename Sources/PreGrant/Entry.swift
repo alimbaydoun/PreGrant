@@ -52,7 +52,11 @@ final class Coordinator: NSObject, NSApplicationDelegate, ObservableObject {
     @Published private(set) var scanFailure: String?
     private var stamp: InstallationStamp?
 
-    var canRecover: Bool { stamp != nil && !opening && !resetting }
+    var canRecover: Bool {
+        guard let target, stamp != nil, !opening, !resetting else { return false }
+        let path = target.url.resolvingSymlinksInPath().path
+        return !path.hasPrefix("/System/") && path != Bundle.main.bundleURL.path
+    }
 
     func recover(_ mode: RecoverySession.Mode) {
         guard canRecover, let target, let stamp else { return }

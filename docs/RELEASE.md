@@ -40,3 +40,13 @@ Record each result against the exact candidate digest, OS build, hardware archit
 2. Select one app in Finder and invoke **Check with PreGrant** from Services. Test with PreGrant closed and already running. Verify that the correct app opens in the checklist without starting the target. Check a non-app and a multiple selection for safe handling.
 3. Compare a guided app and an unfamiliar app. Follow Settings links and manual paths, exercise optional and skipped steps, and verify that opening Settings alone never marks access as tested. Trigger a real target prompt, deny it, then test recovery and relaunch. Recheck labels, links, permission grouping and target workflows after each macOS or guided app update. Revise affected guides and tests before claiming support.
 4. Use disposable signed test apps. Give one app two test permissions and a second app one matching permission. Cancel a reset and verify all decisions remain. Confirm a reset for only the first app's microphone and trigger its prompt again. Verify its other permission and the second app's microphone decision remain intact. Check unsupported permissions, ambiguous copies and unsigned targets cannot cause a broad reset. Record errors and verify the manual Settings path.
+
+## Recovery checks
+
+Use disposable test accounts, fixtures and backed-up test data. Repeat on each supported macOS version.
+
+- Start on the overview and on a permission detail. Confirm Standard is the default, Clean shows a backup warning, and switching modes never launches an uninstaller. Try a damaged app without readable metadata.
+- Check verified download sources, App Store receipt handling, and an unknown developer. Never infer an installer from an arbitrary Info.plist URL.
+- Check Zoom's menu instructions and a same-team companion. Test with neither cleaner, each supported cleaner alone, and both installed. Verify the app path and related file choices before cancelling. A change to a cleaner version requires rechecking the review behavior and updating the allowlist and tests together.
+- Quit a disposable signed app. Cancel Move App Only to Trash, verify the app remains, then repeat and confirm. Verify that only that copy reached Trash and its settings and privacy decisions remain. Test a running app, duplicate registrations, aliases, system apps, and replacement while the confirmation is open.
+- Replace a disposable app in place, then install at a different location. Check both paths to a fresh checklist. Verify no automatic launch or reset.
