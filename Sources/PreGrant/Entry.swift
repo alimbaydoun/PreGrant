@@ -156,7 +156,8 @@ final class Coordinator: NSObject, NSApplicationDelegate, ObservableObject {
 
     func showSettings(_ item: Step) {
         visiting = item.id
-        leftWindow = false
+        // A click can arrive through accessibility while another app is already active.
+        leftWindow = !NSApp.isActive
         if let url = item.settingsURL, url.scheme == "x-apple.systempreferences",
            NSWorkspace.shared.open(url) { return }
         openPrivacy(continueStep: true)
