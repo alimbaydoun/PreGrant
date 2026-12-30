@@ -106,4 +106,27 @@ final class ScannerTests: XCTestCase {
         XCTAssertNil(result.evidence[.input])
         XCTAssertFalse(result.warnings.isEmpty)
     }
+
+    func testCancellationStopsScan() async throws {
+        let app = try bundle()
+        let task = Task {
+            withUnsafeCurrentTask { $0?.cancel() }
+            return try Scanner.scan(app)
+        }
+        do {
+            _ = try await task.value
+            XCTFail("Cancelled scan returned an application")
+        } catch is CancellationError { }
+    }
+
+    func testHelpersScannedBeforeLargeFrameworkDirectory() throws {
+        let app = try bundle()
+        let framework = app.appendingPathComponent("Contents/Frameworks/Many.framework")
+        try FileManager.default.createDirectory(at: framework, withIntermediateDirectories: true)
+        for index in 0..<70 {
+            try Data("dummy".utf8).write(to: framework.appendingPathComponent("File-\(index)"))
+        }
+        try bundle("Example.app/Contents/XPCServices/Helper.xpc", extra: ["NSCameraUsageDescription": "Camera"])
+        XCTAssertNotNil(try Scanner.scan(app).evidence[.camera])
+    }
 }

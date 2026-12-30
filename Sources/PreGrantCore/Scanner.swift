@@ -5,6 +5,7 @@ import Security
 
 public enum Scanner {
     public static func scan(_ url: URL) throws -> AppInfo {
+        try Task.checkCancellation()
         guard url.isFileURL, url.pathExtension.lowercased() == "app" else {
             throw ScanFailure("Select a Mac application ending in .app.")
         }
@@ -22,6 +23,7 @@ public enum Scanner {
         }
         let team = scan.inspect(root, info: info, primary: true)
         scan.walk(root.appendingPathComponent("Contents"), depth: 0)
+        try Task.checkCancellation()
         return AppInfo(url: url, name: info.string("CFBundleDisplayName") ?? info.string("CFBundleName")
                        ?? url.deletingPathExtension().lastPathComponent,
                        bundleID: info.string("CFBundleIdentifier"),
@@ -95,7 +97,7 @@ private final class Inspection {
         }
         guard let name = info.string("CFBundleExecutable") else { return nil }
         let executable = app.appendingPathComponent("Contents/MacOS").appendingPathComponent(name)
-        guard inspectBinary(executable, component: app) else { return nil }
+        guard inspectBinary(executable, component: app), !Task.isCancelled else { return nil }
 
         var code: SecStaticCode?
         var details: CFDictionary?
@@ -110,7 +112,7 @@ private final class Inspection {
                 record(permission, key, in: app)
             }
         }
-        guard primary else { return nil }
+        guard primary, !Task.isCancelled else { return nil }
 
         // Only use a team for guides when the signature seals this identity and
         // chains to Apple. Entitlements alone are merely static hints.
@@ -122,7 +124,7 @@ private final class Inspection {
               SecRequirementCreateWithString("anchor apple generic and certificate leaf[subject.OU] = \"\(team)\"" as CFString,
                                              [], &requirement) == errSecSuccess, let requirement,
               SecStaticCodeCheckValidity(code, SecCSFlags(rawValue: kSecCSCheckAllArchitectures |
-                kSecCSDoNotValidateResources | kSecCSRestrictSymlinks), requirement) == errSecSuccess else {
+                kSecCSDoNotValidateResources | kSecCSRestrictSymlinks).union(.noNetworkAccess), requirement) == errSecSuccess else {
             warn("Could not verify the signing team for \(app.lastPathComponent). Only static clues are available.")
             return nil
         }
@@ -130,6 +132,7 @@ private final class Inspection {
     }
 
     func walk(_ directory: URL, depth: Int) {
+        guard !Task.isCancelled else { return }
         guard depth < 12, remainingEntries > 0, remainingComponents > 0 else {
             warn("Some nested components exceeded the scan limits.")
             return
@@ -141,7 +144,11 @@ private final class Inspection {
             return
         }
         defer { closedir(stream) }
+        // Inspect sibling bundles before descending into framework and data trees.
+        var helpers: [URL] = []
+        var otherDirectories: [URL] = []
         while let entry = readdir(stream) {
+            guard !Task.isCancelled else { return }
             let name = withUnsafePointer(to: &entry.pointee.d_name) {
                 String(cString: UnsafeRawPointer($0).assumingMemoryBound(to: CChar.self))
             }
@@ -158,9 +165,11 @@ private final class Inspection {
                     remainingComponents -= 1
                     do { inspect(child, info: try metadata(child), primary: false) }
                     catch { warn(error.localizedDescription) }
-                    walk(child.appendingPathComponent("Contents"), depth: depth + 1)
+                    otherDirectories.append(child.appendingPathComponent("Contents"))
+                } else if ["Helpers", "PlugIns", "XPCServices", "Library", "LoginItems", "LaunchServices"].contains(name) {
+                    helpers.append(child)
                 } else if !["Resources", "_CodeSignature", "_MASReceipt"].contains(name) {
-                    walk(child, depth: depth + 1)
+                    otherDirectories.append(child)
                 }
             case DT_REG where ["Helpers", "LaunchServices"].contains(directory.lastPathComponent)
                 || directory.pathExtension == "framework" || directory.deletingLastPathComponent().lastPathComponent == "Versions":
@@ -172,9 +181,14 @@ private final class Inspection {
             default: break
             }
         }
+        for child in helpers + otherDirectories {
+            guard !Task.isCancelled else { return }
+            walk(child, depth: depth + 1)
+        }
     }
 
     private func inspectBinary(_ url: URL, component: URL) -> Bool {
+        guard !Task.isCancelled else { return false }
         guard remainingBytes > 0 else {
             warn("The binary scan reached its size limit. Some components were skipped.")
             return false
@@ -193,11 +207,15 @@ private final class Inspection {
             // Framework paths are near the header and imported symbols near the end.
             let first = count / 2
             var bytes = try handle.read(upToCount: first) ?? Data()
+            guard !Task.isCancelled else { return false }
             try handle.seek(toOffset: UInt64(size - (count - first)))
             if size - 4 > count { bytes.append(0) }
             bytes.append(try handle.read(upToCount: count - first) ?? Data())
-            for (symbol, permission) in Self.symbols where bytes.range(of: Data(symbol.utf8)) != nil {
-                record(permission, symbol, in: component)
+            for (symbol, permission) in Self.symbols {
+                guard !Task.isCancelled else { return false }
+                if bytes.range(of: Data(symbol.utf8)) != nil {
+                    record(permission, symbol, in: component)
+                }
             }
             guard size <= 512 * 1024 * 1024 else {
                 warn("Skipped signing information for an unusually large executable.")
