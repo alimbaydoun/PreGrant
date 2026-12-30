@@ -57,6 +57,9 @@ struct ContentView: View {
                 }
             }
         }
+        .sheet(item: $model.recovery) { session in
+            RecoveryView(model: model, session: session).id(session.id)
+        }
         .disabled(model.resetting)
         .overlay {
             if model.resetting {

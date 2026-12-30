@@ -78,12 +78,14 @@ struct ChecklistView: View {
             VStack(alignment: .leading, spacing: 12) {
                 HStack {
                     AppBadge(url: app.url, size: 36)
-                    Text(model.steps.isEmpty ? "No permission clues found" : model.displayName)
+                    Text(model.scanFailure != nil ? "Couldn’t scan this app" : (model.steps.isEmpty ? "No permission clues found" : model.displayName))
                         .font(.title2.bold()).lineLimit(2)
                 }
-                Text("Try the features you use before starting work. Some permissions only appear when the app asks.")
+                Text(model.scanFailure ?? "Try the features you use before starting work. Some permissions only appear when the app asks.")
                     .foregroundStyle(.secondary)
-                if !app.warnings.isEmpty {
+                if model.scanFailure != nil {
+                    Button("Reinstall App…") { model.recover(.reinstall) }
+                } else if !app.warnings.isEmpty {
                     Button("Review scan limits") { showScan = true }.buttonStyle(.link)
                 }
                 ForEach(model.steps) { item in
@@ -112,9 +114,11 @@ struct ChecklistView: View {
             VStack(spacing: 0) {
                 Divider()
                 HStack {
+                    Troubleshoot(model: model, app: app, item: nil)
                     Button("Privacy & Security") { model.openPrivacy() }
                     Spacer()
-                    launchButton
+                    if model.scanFailure == nil { launchButton }
+                    else { Button("Scan Again") { model.scan(app.url) } }
                 }.padding(.horizontal, 18).frame(height: 52)
             }.background(.bar)
         }
@@ -185,17 +189,7 @@ private struct Detail: View {
             }
             Divider()
             HStack(spacing: 10) {
-                Menu {
-                    if item.beforeLaunch && item.practice == nil {
-                        Button(model.launchTitle) { model.openApp() }
-                    }
-                    Button("Show in Finder") { NSWorkspace.shared.activateFileViewerSelecting([app.url]) }
-                    Button("Open Privacy & Security") { model.openPrivacy() }
-                    Divider()
-                    Button("Reset \(item.title)…") { model.confirmReset(item) }
-                } label: {
-                    Label("Troubleshoot", systemImage: "ellipsis.circle")
-                }.labelStyle(.iconOnly).menuStyle(.borderlessButton).fixedSize().help("Troubleshoot")
+                Troubleshoot(model: model, app: app, item: item)
                 Spacer()
                 Button("Skip") { model.advance(.skipped) }
                 Button("Mark Tested") { model.advance(.tested) }
@@ -205,5 +199,29 @@ private struct Detail: View {
                 }.keyboardShortcut(.defaultAction).disabled(model.opening)
             }.padding(.horizontal, 16).frame(height: 52)
         }
+    }
+}
+
+private struct Troubleshoot: View {
+    @ObservedObject var model: Coordinator
+    let app: AppInfo
+    let item: Step?
+
+    var body: some View {
+        Menu {
+            if let item, item.beforeLaunch && item.practice == nil {
+                Button(model.launchTitle) { model.openApp() }
+            }
+            Button("Show in Finder") { NSWorkspace.shared.activateFileViewerSelecting([app.url]) }
+            Button("Open Privacy & Security") { model.openPrivacy() }
+            if let item {
+                Button("Reset \(item.title)…") { model.confirmReset(item) }
+            }
+            Divider()
+            Button("Reinstall App…") { model.recover(.reinstall) }.disabled(!model.canRecover)
+            Button("Uninstall App…") { model.recover(.uninstall) }.disabled(!model.canRecover)
+        } label: {
+            Label("Troubleshoot", systemImage: "ellipsis.circle")
+        }.labelStyle(.iconOnly).menuStyle(.borderlessButton).fixedSize().help("Troubleshoot")
     }
 }

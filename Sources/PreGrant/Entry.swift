@@ -48,6 +48,17 @@ final class Coordinator: NSObject, NSApplicationDelegate, ObservableObject {
         return (isRunning ? "Show " : "Open ") + (name.count > 18 ? "App" : name)
     }
     @Published var notice: String?
+    @Published var recovery: RecoverySession?
+    @Published private(set) var scanFailure: String?
+    private var stamp: InstallationStamp?
+
+    var canRecover: Bool { stamp != nil && !opening && !resetting }
+
+    func recover(_ mode: RecoverySession.Mode) {
+        guard canRecover, let target, let stamp else { return }
+        visiting = nil
+        recovery = RecoverySession(target: RecoveryTarget(app: target, stamp: stamp), mode: mode)
+    }
 
     var step: Step? { steps.first { $0.id == progress.current } }
     var isRunning: Bool {
@@ -74,8 +85,8 @@ final class Coordinator: NSObject, NSApplicationDelegate, ObservableObject {
                                   error: AutoreleasingUnsafeMutablePointer<NSString?>) {
         guard let urls = pasteboard.readObjects(forClasses: [NSURL.self],
               options: [.urlReadingFileURLsOnly: true]) as? [URL], urls.count == 1, let url = urls.first,
-              url.pathExtension.lowercased() == "app", !resetting else {
-            error.pointee = "Select one Mac app and wait for any reset to finish."
+              url.pathExtension.lowercased() == "app", !resetting, recovery == nil else {
+            error.pointee = "Select one Mac app and finish any open recovery or reset first."
             return
         }
         scan(url)
@@ -84,6 +95,7 @@ final class Coordinator: NSObject, NSApplicationDelegate, ObservableObject {
     }
 
     func chooseApp() {
+        guard recovery == nil else { return }
         let panel = NSOpenPanel()
         panel.allowedContentTypes = [.applicationBundle]
         panel.canChooseDirectories = false
@@ -95,6 +107,9 @@ final class Coordinator: NSObject, NSApplicationDelegate, ObservableObject {
 
     func home() {
         guard !resetting else { return }
+        recovery = nil
+        scanFailure = nil
+        stamp = nil
         token = UUID()
         scanTask?.cancel()
         target = nil
@@ -112,6 +127,7 @@ final class Coordinator: NSObject, NSApplicationDelegate, ObservableObject {
     func scan(_ url: URL) {
         guard !resetting else { return }
         home()
+        let original = InstallationStamp(url)
         loading = true
         scanTask = Task {
             let worker = Task.detached(priority: .userInitiated) {
@@ -121,8 +137,18 @@ final class Coordinator: NSObject, NSApplicationDelegate, ObservableObject {
                                                           onCancel: { worker.cancel() })
             guard !Task.isCancelled else { return }
             loading = false
+            guard original == InstallationStamp(url) else {
+                message = "The app changed during the scan. Select it again."
+                return
+            }
+            stamp = original
             switch result {
-            case .failure(let error): message = error.localizedDescription
+            case .failure(let error):
+                guard original != nil else { message = error.localizedDescription; return }
+                scanFailure = error.localizedDescription
+                target = AppInfo(url: url, name: url.deletingPathExtension().lastPathComponent,
+                                 bundleID: nil, version: "", teamID: nil, evidence: [:],
+                                 warnings: [error.localizedDescription])
             case .success(let app):
                 let list = Guides.checklist(for: app)
                 target = app
@@ -175,7 +201,7 @@ final class Coordinator: NSObject, NSApplicationDelegate, ObservableObject {
     }
 
     func openApp() {
-        guard let app = target, !opening, !resetting else { return }
+        guard let app = target, scanFailure == nil, !opening, !resetting else { return }
         let original = token
         let selected = progress.current
         visiting = nil

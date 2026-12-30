@@ -1,0 +1,93 @@
+import XCTest
+@testable import PreGrantCore
+
+final class RecoveryTests: XCTestCase {
+    private func app(_ id: String = "us.zoom.xos", _ team: String? = "BJ4HAAB9B3",
+                     _ version: String = "7.3.0", at path: String = "/Applications/PreGrant Test Fixture.app") -> AppInfo {
+        AppInfo(url: URL(fileURLWithPath: path), name: "Fixture", bundleID: id, version: version,
+                teamID: team, evidence: [:], warnings: [])
+    }
+
+    func testOnlyKnownSignedAppsGetDeveloperLinks() {
+        for (app, host) in [(app(), "zoom.us"), (app("com.obsproject.obs-studio", "2MMRE5MTB8"), "obsproject.com"),
+                            (app("com.raycast.macos", "SY64MV22J9"), "www.raycast.com")] {
+            let source = RecoverySource(app: app, hasReceipt: false)
+            XCTAssertEqual(source.download?.host, host)
+            XCTAssertEqual(source.download?.scheme, "https")
+        }
+        XCTAssertNil(RecoverySource(app: app("us.zoom.xos", nil), hasReceipt: false).download)
+        XCTAssertNil(RecoverySource(app: app("us.zoom.xos", "OTHER"), hasReceipt: false).download)
+        XCTAssertEqual(RecoverySource(app: app("org.example.Editor"), hasReceipt: true), .appStore)
+    }
+
+    func testToolIdentityAndVersionMustMatch() {
+        let cleaner = ReviewTool.appCleaner
+        let pear = ReviewTool.pearcleaner
+        XCTAssertTrue(cleaner.accepts(app(cleaner.bundleID, "X85ZX835W9", "3.7.0")))
+        XCTAssertTrue(pear.accepts(app(pear.bundleID, "BK8443AXLU", "5.4.3")))
+        XCTAssertFalse(cleaner.accepts(app(pear.bundleID, "X85ZX835W9", "3.7.0")))
+        XCTAssertFalse(cleaner.accepts(app(cleaner.bundleID, nil, "3.7.0")))
+        XCTAssertFalse(pear.accepts(app(pear.bundleID, "BK8443AXLU", "6.0.0")))
+        XCTAssertFalse(pear.accepts(app(pear.bundleID, "OTHER", "5.4.3")))
+    }
+
+    private func fixture() throws -> URL {
+        let fm = FileManager.default
+        let dir = fm.temporaryDirectory.resolvingSymlinksInPath().appendingPathComponent(UUID().uuidString)
+        let url = dir.appendingPathComponent("Example.app")
+        try fm.createDirectory(at: url.appendingPathComponent("Contents"), withIntermediateDirectories: true)
+        addTeardownBlock { try FileManager.default.removeItem(at: dir) }
+        return url
+    }
+
+    func testMissingAndReplacedEvenWithSameName() throws {
+        let url = try fixture()
+        let first = try XCTUnwrap(InstallationStamp(url))
+        try Data("data".utf8).write(to: url.appendingPathComponent("Contents/Info.plist"))
+        XCTAssertNotEqual(first, InstallationStamp(url))
+        let before = try XCTUnwrap(InstallationStamp(url))
+        try FileManager.default.moveItem(at: url, to: url.deletingLastPathComponent().appendingPathComponent("Old.app"))
+        XCTAssertNil(InstallationStamp(url))
+        try FileManager.default.createDirectory(at: url, withIntermediateDirectories: false)
+        XCTAssertNotEqual(before, InstallationStamp(url))
+    }
+
+    func testFilesAndSymbolicLinksAreNeverInstallations() throws {
+        let url = try fixture()
+        let link = url.deletingLastPathComponent().appendingPathComponent("Alias.app")
+        try FileManager.default.createSymbolicLink(at: link, withDestinationURL: url)
+        XCTAssertNil(InstallationStamp(link))
+        let file = url.deletingLastPathComponent().appendingPathComponent("File.app")
+        try Data().write(to: file)
+        XCTAssertNil(InstallationStamp(file))
+        XCTAssertNil(InstallationStamp(url.deletingLastPathComponent()))
+    }
+
+    func testProtectedAndUnverifiedTargetsAreFinderOnly() throws {
+        let url = try fixture()
+        let stamp = try XCTUnwrap(InstallationStamp(url))
+        for target in [app("com.apple.TextEdit"), app("com.alimbaydoun.PreGrant"),
+                       app("org.example.Unknown", nil), app(at: url.path),
+                       app(at: "/System/Applications/System.app"), app(at: "/Applications/Outer.app/Inner.app")] {
+            let selection = RecoveryTarget(app: target, stamp: stamp)
+            XCTAssertFalse(selection.canRemove)
+            XCTAssertThrowsError(try selection.validateRemoval(running: false, relatedFiles: false, copies: []))
+        }
+    }
+
+    func testRunningAmbiguousAndStaleTargetsFailClosed() throws {
+        let target = RecoveryTarget(app: app(), stamp: try XCTUnwrap(InstallationStamp(try fixture())))
+        XCTAssertTrue(target.canRemove)
+        XCTAssertThrowsError(try target.validateRemoval(running: true, relatedFiles: false, copies: [])) {
+            XCTAssertEqual($0 as? RecoveryTarget.Failure, .running)
+        }
+        for copies in [[], [target.app.url, URL(fileURLWithPath: "/other/Example.app")]] {
+            XCTAssertThrowsError(try target.validateRemoval(running: false, relatedFiles: true, copies: copies)) {
+                XCTAssertEqual($0 as? RecoveryTarget.Failure, .duplicates)
+            }
+        }
+        XCTAssertThrowsError(try target.validateRemoval(running: false, relatedFiles: false, copies: [])) {
+            XCTAssertEqual($0 as? RecoveryTarget.Failure, .changed)
+        }
+    }
+}
