@@ -6,15 +6,7 @@ fail() { echo "PreGrant: $*" >&2; exit 1; }
 
 mode=${1:-}
 case "$mode" in
-    app|dmg) ;;
-    release)
-        [[ ${DEVELOPER_ID:-} == "Developer ID Application: "?* ]] ||
-            fail "Set DEVELOPER_ID to your full Developer ID Application identity."
-        [[ -n ${NOTARY_PROFILE:-} ]] || fail "Set NOTARY_PROFILE to your notarytool Keychain profile."
-        identities=$(security find-identity -v -p codesigning)
-        grep -Fq "\"$DEVELOPER_ID\"" <<<"$identities" || fail "Valid signing identity unavailable."
-        xcrun notarytool history --keychain-profile "$NOTARY_PROFILE" >/dev/null
-        ;;
+    app|dmg|release) ;;
     *) fail "Usage: $0 app|dmg|release" ;;
 esac
 
@@ -22,20 +14,24 @@ plist=Resources/Info.plist
 plutil -lint "$plist"
 field() { plutil -extract "$1" raw -o - "$plist"; }
 version=$(field CFBundleShortVersionString)
-[[ $version == 1.0 ]] || fail "Expected version 1.0."
+[[ $version =~ ^[0-9]+\.[0-9]+(\.[0-9]+)?$ ]] || fail "Expected a numeric version."
 [[ $(field LSMinimumSystemVersion) == 15.0 ]] || fail "Expected macOS 15.0 minimum."
 [[ $(field CFBundleExecutable) == PreGrant ]] || fail "Unexpected executable."
 [[ $(field CFBundlePackageType) == APPL ]] || fail "Expected APPL bundle."
 bundle_id=$(field CFBundleIdentifier)
-[[ -n $bundle_id ]] || fail "Missing bundle ID."
+[[ $bundle_id == com.alimbaydoun.PreGrant ]] || fail "Missing bundle ID."
 build_number=$(field CFBundleVersion)
-[[ -n $build_number ]] || fail "Missing build number."
+[[ $build_number =~ ^[1-9][0-9]*$ ]] || fail "Missing build number."
 case "$(field CFBundleIconFile)" in
     AppIcon|AppIcon.icns) ;;
     *) fail "Expected AppIcon.icns." ;;
 esac
 
-build=(swift build -c release --arch arm64 --arch x86_64 --product PreGrant)
+./scripts/sparkle.sh
+vendor="$PWD/.build/vendor/sparkle"
+build=(swift build -c release --arch arm64 --arch x86_64 --product PreGrant
+       -Xswiftc -DPREGRANT_UPDATES -Xswiftc -F -Xswiftc "$vendor"
+       -Xlinker -F -Xlinker "$vendor" -Xlinker -rpath -Xlinker '@executable_path/../Frameworks')
 "${build[@]}"
 binary=$("${build[@]}" --show-bin-path)/PreGrant
 archs=$(lipo -archs "$binary")
@@ -47,47 +43,51 @@ done
 
 mkdir -p dist
 work=$(mktemp -d "$PWD/dist/.package.XXXXXXXX")
-trap 'rm -rf "$work"' EXIT
+mount="$work/volume"
+mounted=false
+cleanup() {
+    if $mounted; then hdiutil detach "$mount" || return 1; fi
+    rm -rf "$work"
+}
+trap cleanup EXIT
 app="$work/image/PreGrant.app"
-mkdir -p "$app/Contents/"{MacOS,Resources}
+mkdir -p "$app/Contents/"{MacOS,Resources,Frameworks}
 install -m 755 "$binary" "$app/Contents/MacOS/PreGrant"
 install -m 644 "$plist" "$app/Contents/Info.plist"
 install -m 644 Resources/AppIcon.icns LICENSE "$app/Contents/Resources/"
-
-notarize() {
-    xcrun notarytool submit "$1" --keychain-profile "$NOTARY_PROFILE" --wait
-    xcrun stapler staple "$2"
-    xcrun stapler validate "$2"
-}
-
-if [[ $mode == release ]]; then
-    codesign --force --timestamp --options runtime --sign "$DEVELOPER_ID" "$app"
-    ditto -c -k --keepParent "$app" "$work/PreGrant.zip"
-    notarize "$work/PreGrant.zip" "$app"
-    spctl --assess --type execute --verbose=2 "$app"
-else
-    codesign --force --sign - "$app"
-fi
-codesign --verify --strict --verbose=2 "$app"
+install -m 644 "$vendor/LICENSE" "$app/Contents/Resources/Sparkle.LICENSE"
+ditto "$vendor/Sparkle.framework" "$app/Contents/Frameworks/Sparkle.framework"
+otool -L "$binary" | grep -F '@rpath/Sparkle.framework/' >/dev/null || fail "Missing Sparkle linkage."
+codesign --force --sign - "$app"
+codesign --verify --deep --strict --verbose=1 "$app"
 
 if [[ $mode != app ]]; then
+    python3 -m venv "$work/env"
+    "$work/env/bin/python" -m pip --disable-pip-version-check install -q --only-binary=:all: --require-hashes -r scripts/layout-requirements.txt
     ln -s /Applications "$work/image/Applications"
-    dmg="$work/PreGrant-local.dmg"
-    if [[ $mode == release ]]; then dmg="$work/PreGrant-$version.dmg"; fi
-    hdiutil create -volname PreGrant -srcfolder "$work/image" -fs HFS+ -format UDZO "$dmg"
-    if [[ $mode == release ]]; then
-        codesign --timestamp --sign "$DEVELOPER_ID" "$dmg"
-        notarize "$dmg" "$dmg"
-        codesign --verify --strict --verbose=2 "$dmg"
-        spctl --assess --type open --context context:primary-signature --verbose=2 "$dmg"
-    fi
-    hdiutil verify "$dmg"
-    mv -f "$dmg" dist/
-    shasum -a 256 "dist/${dmg##*/}"
+    mkdir "$work/image/.background" "$mount"
+    swift Tools/Installer.swift "$work/image/.background/install.png"
+    hdiutil create -volname PreGrant -srcfolder "$work/image" -fs HFS+ -format UDRW "$work/writable.dmg"
+    hdiutil attach -nobrowse -noautoopen -mountpoint "$mount" "$work/writable.dmg" >/dev/null
+    mounted=true
+    "$work/env/bin/python" scripts/layout.py "$mount"
+    hdiutil detach "$mount"
+    mounted=false
+    name=PreGrant-local.dmg
+    if [[ $mode == release ]]; then name="PreGrant-$version.dmg"; fi
+    hdiutil convert "$work/writable.dmg" -format UDZO -o "$work/$name"
+    hdiutil verify "$work/$name"
+    hdiutil attach -readonly -nobrowse -noautoopen -mountpoint "$mount" "$work/$name" >/dev/null
+    mounted=true
+    codesign --verify --deep --strict "$mount/PreGrant.app"
+    [[ $(readlink "$mount/Applications") == /Applications && -s "$mount/.DS_Store" && -s "$mount/.background/install.png" ]] || fail "Missing installer layout."
+    hdiutil detach "$mount"
+    mounted=false
+    if [[ $mode == release ]]; then rm -f "dist/$name.sig" dist/appcast.xml; fi
+    mv -f "$work/$name" dist/
+    (cd dist && shasum -a 256 "$name" >"$name.sha256" && shasum -a 256 -c "$name.sha256")
+    echo "Built dist/$name (ad hoc, not notarized)"
 fi
-
-if [[ $mode != release ]]; then
-    if [[ -e dist/PreGrant.app ]]; then mv dist/PreGrant.app "$work/previous.app"; fi
-    mv "$app" dist/
-    echo "Built dist/PreGrant.app (ad hoc, for local testing only)"
-fi
+if [[ -e dist/PreGrant.app ]]; then mv dist/PreGrant.app "$work/previous.app"; fi
+mv "$app" dist/
+echo "Built dist/PreGrant.app"

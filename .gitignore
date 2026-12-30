@@ -10,3 +10,6 @@ xcuserdata/
 *.p8
 *.key
 .env*
+*.pem
+*.pfx
+*.ed25519

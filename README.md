@@ -2,7 +2,13 @@
 
 Prepare permissions, troubleshoot access, uninstall an app or reinstall a fresh copy from one Mac utility. PreGrant looks for features that might ask for access and shows where to try them while you still have time to restart the app.
 
-**1.0 is in development for macOS 15, 26 and 27.** Source is available under the MIT License. A signed, notarized download has yet to ship.
+**Free for macOS 15, 26 and 27.** Apple silicon and Intel. MIT license.
+
+## Install
+
+Open the DMG from [GitHub Releases](https://github.com/alimbaydoun/PreGrant/releases), drag PreGrant into Applications and open it there.
+
+**Updates** appear in the PreGrant menu. Sparkle checks GitHub for new releases automatically. You choose when to install. Turn off **Check Automatically** for manual checks only. The updater sends no app inventory or permission results. [Verify a download](docs/RELEASE.md#verify-a-download).
 
 ![Zoom screen sharing checklist in PreGrant](docs/Zoom.png)
 
@@ -63,7 +69,7 @@ Use the official link for a recognized build of Zoom, OBS Studio or Raycast. An 
 
 ## Build locally
 
-Use a Mac with full Xcode and Swift 6. No third-party packages are required.
+Use a Mac with full Xcode and Swift 6. Packaging fetches the pinned Sparkle release. Creating a DMG also uses Python 3 with two build-only packages in a temporary environment.
 
 ```sh
 git clone https://github.com/alimbaydoun/PreGrant.git
@@ -73,7 +79,7 @@ make app
 open dist/PreGrant.app
 ```
 
-Use `make dmg` for a local test image. Local builds are ad hoc signed. See the [distribution and test checklist](docs/RELEASE.md) for Developer ID signing and notarization.
+Use `make dmg` for a local test image. See the [distribution and test checklist](docs/RELEASE.md) for release signing and provenance.
 
 ## Contribute
 

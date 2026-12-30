@@ -31,3 +31,14 @@ public enum SettingsDestination {
         url.absoluteString == privacy.absoluteString || anchors.contains { pane($0)?.absoluteString == url.absoluteString }
     }
 }
+
+public enum UpdateDestination {
+    public static let feed = "https://github.com/alimbaydoun/PreGrant/releases/latest/download/appcast.xml"
+
+    public static func accepts(_ url: URL?, version: String) -> Bool {
+        guard version.utf8.count <= 30,
+              version.range(of: #"\A[0-9]+\.[0-9]+(?:\.[0-9]+)?\z"#, options: .regularExpression) != nil
+        else { return false }
+        return url?.absoluteString == "https://github.com/alimbaydoun/PreGrant/releases/download/v\(version)/PreGrant-\(version).dmg"
+    }
+}

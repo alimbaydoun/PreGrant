@@ -1,30 +1,28 @@
-# PreGrant 1.0 release checklist
+# PreGrant releases
 
-## Build locally
+## Verify a download
 
-Use macOS with full Xcode selected, Swift 6 and a macOS SDK supporting a 15.0 deployment target. Run from the repository root.
+The app uses an ad hoc macOS signature. PreGrant signs the disk image and update feed independently with Ed25519. Apple Developer ID and notarization are outside this distribution model.
 
-| Command | Result |
-| --- | --- |
-| `make test` | Runs the Swift package tests on the host |
-| `make app` | Builds and ad hoc signs `dist/PreGrant.app` |
-| `make dmg` | Rebuilds the local app and creates `dist/PreGrant-local.dmg` with an Applications shortcut |
-
-Both local builds are for private testing. Each replaces the corresponding generated output. Packaging checks the plist, arm64 and x86_64 slices, each slice's minimum macOS version and the app signature. CI runs tests and builds the local app with read-only repository permissions. Keep checkout pinned to a reviewed commit and credential persistence disabled. CI has no release step or signing secrets.
-
-## Produce a distribution candidate
-
-Use a clean checkout of the intended commit. Confirm the version, build number, bundle ID and icon. The release Mac needs an existing valid Developer ID Application identity with its private key, a configured notarytool Keychain profile for the same team and network access to Apple. Keep signing material and credentials out of the repository.
+From the download directory, check the SHA-256 file and GitHub provenance against the release workflow. The second command requires the GitHub CLI.
 
 ```sh
-make test
-DEVELOPER_ID='Developer ID Application: Your Name (TEAMID)' \
-NOTARY_PROFILE='your-existing-profile' make release
+shasum -a 256 -c PreGrant-1.0.dmg.sha256
+gh attestation verify PreGrant-1.0.dmg --repo alimbaydoun/PreGrant --signer-workflow alimbaydoun/PreGrant/.github/workflows/release.yml --source-ref refs/heads/main --deny-self-hosted-runners
 ```
 
-The release command checks the identity and profile, signs the universal app with the hardened runtime and secure timestamp, then submits a ZIP of the app to Apple. It staples and validates the app ticket before building the DMG. It signs, submits, staples and validates the DMG separately. It checks signatures, Gatekeeper assessments and disk image integrity before moving the candidate to `dist/PreGrant-1.0.dmg` and printing its SHA-256 digest. No tag, upload to GitHub or publication is performed.
+The detached `.sig` is a base64 Ed25519 signature of the exact DMG. Use the key in [Info.plist](../Resources/Info.plist) from a trusted checkout with `swift Tools/Verify.swift /path/to/PreGrant-1.0.dmg` from the project root. Checksum, signature and provenance serve different purposes. Never accept an unexpected publisher, mismatch or failed check.
 
-A failed run can leave an older candidate in place. Require a successful exit and record the digest from that run with the commit and toolchain versions. If notarization fails, inspect the submission with `xcrun notarytool log SUBMISSION_ID --keychain-profile PROFILE`. Fix the issue and rebuild. Never substitute the local app or local DMG.
+## Build and sign
+
+Use full Xcode with Swift 6, Python 3 and a clean checkout. `make test` runs the core tests. `make app` creates a universal app. `make dmg` creates a local test image. `make release` creates the versioned DMG and checksum in dist. Building alone never signs the feed or publishes anything.
+
+1. Update the version and increase CFBundleVersion for each release. Keep the Sparkle archive and Python wheel hashes pinned. Review changes to workflows, dependencies, the feed URL and public key before merging.
+2. After CI passes on main, run `gh workflow run release.yml --ref main`. This builds and attests the DMG using standard hosted runners. The workflow has no release publishing permission and no private signing key.
+3. On the signing Mac run `./scripts/candidate.sh RUN_ID` at the same main commit. It verifies the attestation and digest, signs the exact artifact and checks the signed feed with a disposable older client. Inspect the printed candidate directory. The feed points to the matching tag on GitHub Releases.
+4. Test the candidate below. Publish the DMG, .sha256, .sig and appcast.xml together in the same stable GitHub release, tagged v followed by the exact version. Never replace published assets. Verify the latest feed and the public download against the candidate.
+
+The Sparkle key lives in the local Keychain under account com.alimbaydoun.PreGrant. Back it up securely following [Sparkle’s signing documentation](https://sparkle-project.org/documentation/). Keep key backups outside the repository and CI. Losing this key would require a manual migration. Forks must replace the public key, identifiers and GitHub destinations.
 
 ## Test the candidate before publishing
 
@@ -36,7 +34,7 @@ Record each result against the exact candidate digest, OS build, hardware archit
 | 26 | Pending | Pending | Pending | Pending |
 | 27 | Pending | Pending | Pending | Pending |
 
-1. Download the signed DMG through a browser from a controlled test location. Verify its digest and that the download retains quarantine. Open it in Finder, drag the app into Applications, eject the image and launch normally. Check publisher and icon. Repeat offline on a fresh system after downloading to test stapling. Treat any need to bypass Gatekeeper as a failure.
+1. Download the DMG from a controlled location with a browser, verify its provenance and digest, and preserve the quarantine attribute. Inspect the layout in light and dark appearance. Drag the app into Applications and test first launch with the system's normal policy. Record any block or additional approval. Never change system security policy in the build or installer. Check automatic and manual checks using a disposable older installation and confirm only the intended replacement is offered.
 2. Select one app in Finder and invoke **Check with PreGrant** from Services. Test with PreGrant closed and already running. Verify that the correct app opens in the checklist without starting the target. Check a non-app and a multiple selection for safe handling.
 3. Compare a guided app and an unfamiliar app. Follow Settings links and manual paths, exercise optional and skipped steps, and verify that opening Settings alone never marks access as tested. Trigger a real target prompt, deny it, then test recovery and relaunch. Recheck labels, links, permission grouping and target workflows after each macOS or guided app update. Revise affected guides and tests before claiming support.
 4. Use disposable signed test apps. Give one app two test permissions and a second app one matching permission. Cancel a reset and verify all decisions remain. Confirm a reset for only the first app's microphone and trigger its prompt again. Verify its other permission and the second app's microphone decision remain intact. Check unsupported permissions, ambiguous copies and unsigned targets cannot cause a broad reset. Record errors and verify the manual Settings path.

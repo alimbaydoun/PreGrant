@@ -14,6 +14,16 @@
     <key>LSMinimumSystemVersion</key><string>15.0</string>
     <key>LSApplicationCategoryType</key><string>public.app-category.utilities</string>
     <key>NSHumanReadableCopyright</key><string>Copyright © 2026 Ali Baydoun</string>
+    <key>SUFeedURL</key><string>https://github.com/alimbaydoun/PreGrant/releases/latest/download/appcast.xml</string>
+    <key>SUPublicEDKey</key><string>Z/B8jPAYsvTHOBKgxTTrFP+r1xytVA6E1/EC45qNkec=</string>
+    <key>SUVerifyUpdateBeforeExtraction</key><true/>
+    <key>SUAllowsKeyRotationBeforeExtraction</key><false/>
+    <key>SURequireSignedFeed</key><true/>
+    <key>SURequireFeedBundleIdentifier</key><true/>
+    <key>SUEnableAutomaticChecks</key><true/>
+    <key>SUAllowsAutomaticUpdates</key><false/>
+    <key>SUEnableSystemProfiling</key><false/>
+    <key>SUShowReleaseNotes</key><false/>
     <key>NSServices</key>
     <array>
         <dict>

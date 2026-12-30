@@ -7,10 +7,17 @@ import UniformTypeIdentifiers
 struct PreGrantApp: App {
     @NSApplicationDelegateAdaptor(Coordinator.self) var coordinator
 
+    #if PREGRANT_UPDATES
+    @StateObject private var updates = Updates()
+    #endif
+
     var body: some Scene {
         Window("PreGrant", id: "main") {
             ContentView(model: coordinator)
                 .frame(minWidth: 715, minHeight: 465)
+                #if PREGRANT_UPDATES
+                .onAppear { updates.start() }
+                #endif
         }
         .windowResizability(.contentMinSize)
         .defaultSize(width: 785, height: 525)
@@ -19,6 +26,13 @@ struct PreGrantApp: App {
                 Button("Choose App…") { coordinator.chooseApp() }
                     .keyboardShortcut("o").disabled(coordinator.resetting)
             }
+            #if PREGRANT_UPDATES
+            CommandGroup(after: .appInfo) {
+                Button("Check for Updates…") { updates.check() }
+                    .disabled(!updates.available || coordinator.resetting || coordinator.recovery != nil)
+                Toggle("Check Automatically", isOn: $updates.automatic)
+            }
+            #endif
             CommandGroup(replacing: .help) {
                 Link("PreGrant on github.com", destination: WebDestination.project.url)
             }
