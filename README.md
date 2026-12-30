@@ -57,6 +57,8 @@ For optional related-file review, PreGrant can pass the selected app's path to a
 
 PreGrant only offers direct removal for verified third-party apps directly inside /Applications or ~/Applications. Quit the app first. If multiple registered copies could share data, PreGrant withholds cleaner actions. For unverified, nested or damaged copies, use Finder and the developer’s removal instructions. System apps under /System and PreGrant itself are excluded.
 
+PreGrant defers to Finder for locked apps, copies you cannot delete and apps with a matching managed preferences file. This check cannot identify every organization-managed installation. Administrators can set the Boolean preference `DisableAppRemoval` to true in `com.alimbaydoun.PreGrant` to disable direct removal and cleaner handoff throughout PreGrant.
+
 Use the official link for a recognized build of Zoom, OBS Studio or Raycast. An App Store receipt is only a hint to check your purchases. Otherwise use the original trusted installer. You complete the installation yourself. Keep the recovery window open and choose **Check Permissions** when the replacement is in place, or **Choose Installed App** if its location changed. PreGrant never treats removal as a permission reset.
 
 ## Build locally

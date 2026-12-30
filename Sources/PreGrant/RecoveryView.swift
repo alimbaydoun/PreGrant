@@ -166,7 +166,7 @@ struct RecoveryView: View {
         if checking {
             ProgressView("Checking uninstall options…").controlSize(.small)
         } else if !target.canRemove {
-            Text("Use the developer’s uninstaller if available. Otherwise review this copy in Finder. PreGrant can’t safely remove it directly.")
+            Text("Review this copy in Finder. If your organization manages the app, contact your administrator before removing it.")
             Button("Show App in Finder") { reveal(app.url) }
         } else {
             if verifiedZoom {
@@ -281,7 +281,7 @@ struct RecoveryView: View {
                     try candidate.validateRemoval(running: active, relatedFiles: related, copies: installed)
                 }.value
                 guard model.recovery?.id == session.id, !model.isRunning,
-                      app.verification?.current == true else { throw RecoveryTarget.Failure.changed }
+                      target.canRemove else { throw RecoveryTarget.Failure.changed }
                 try await action()
             } catch { feedback = error.localizedDescription }
         }
@@ -291,7 +291,7 @@ struct RecoveryView: View {
         perform(related: true) {
             try await Task.detached { try receiver.revalidate() }.value
             guard tool.accepts(receiver), uniqueInstallation(tool) == receiver.url,
-                  model.recovery?.id == session.id, app.verification?.current == true,
+                  model.recovery?.id == session.id, target.canRemove,
                   receiver.current else { throw RecoveryTarget.Failure.changed }
             try RecoveryTarget.checkSelection(app: app, running: model.isRunning,
                                                relatedFiles: true, copies: copies())

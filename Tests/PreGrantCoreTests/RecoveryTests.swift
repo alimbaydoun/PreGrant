@@ -41,6 +41,36 @@ final class RecoveryTests: XCTestCase {
         return url
     }
 
+    func testManagedOrRestrictedCopyRequiresFinder() throws {
+        let url = try fixture()
+        let root = url.deletingLastPathComponent()
+        let id = "org.example.fixture"
+        func permitted(_ disabled: Bool = false) -> Bool {
+            RecoveryTarget.removalPermitted(url, id: id, managedRoot: root.path, disabled: disabled)
+        }
+        XCTAssertTrue(permitted())
+        XCTAssertFalse(permitted(true))
+        for folder in [root, root.appendingPathComponent(NSUserName())] {
+            try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+            let marker = folder.appendingPathComponent(id + ".plist")
+            try Data().write(to: marker)
+            XCTAssertFalse(permitted())
+            try FileManager.default.removeItem(at: marker)
+        }
+        XCTAssertTrue(permitted())
+        try FileManager.default.removeItem(at: url)
+        XCTAssertFalse(permitted())
+    }
+
+    func testLockedFixtureRequiresFinder() throws {
+        let url = try fixture()
+        let manager = FileManager.default
+        try manager.setAttributes([.immutable: true], ofItemAtPath: url.path)
+        defer { try? manager.setAttributes([.immutable: false], ofItemAtPath: url.path) }
+        XCTAssertFalse(RecoveryTarget.removalPermitted(url, id: "org.example.fixture",
+            managedRoot: url.deletingLastPathComponent().path, disabled: false))
+    }
+
     func testMissingAndReplacedEvenWithSameName() throws {
         let url = try fixture()
         let first = try XCTUnwrap(InstallationStamp(url))

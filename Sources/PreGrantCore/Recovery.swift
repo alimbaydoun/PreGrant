@@ -97,15 +97,33 @@ public struct RecoveryTarget: Sendable {
     public let app: AppInfo
     public let stamp: InstallationStamp
     public let source: RecoverySource
-    public let canRemove: Bool
+    public var canRemove: Bool {
+        guard let proof = app.verification, proof.stamp == stamp, proof.current,
+              Self.isThirdParty(app), app.url.path != Bundle.main.bundleURL.path else { return false }
+        return Self.removalPermitted(app.url, id: proof.bundleID)
+    }
+
+    // Treat known management signals as a reason to defer to Finder. A missing
+    // preference file alone cannot establish that the app is unmanaged.
+    static func removalPermitted(_ url: URL, id: String,
+                                 managedRoot: String = "/Library/Managed Preferences",
+                                 disabled: Bool = UserDefaults.standard.bool(forKey: "DisableAppRemoval")) -> Bool {
+        var info = stat()
+        guard !disabled, lstat(url.path, &info) == 0, info.st_mode & S_IFMT == S_IFDIR,
+              info.st_flags & UInt32(UF_IMMUTABLE | SF_IMMUTABLE | UF_APPEND | SF_APPEND | SF_RESTRICTED) == 0,
+              FileManager.default.isDeletableFile(atPath: url.path) else { return false }
+        // Only check for a marker. Never read another app's preferences.
+        for directory in [managedRoot, managedRoot + "/" + NSUserName()] {
+            if lstat(directory + "/" + id + ".plist", &info) == 0 || errno != ENOENT { return false }
+        }
+        return true
+    }
 
     public init(app: AppInfo, stamp: InstallationStamp) {
         self.app = app
         self.stamp = stamp
         source = RecoverySource(app: app, hasReceipt: FileManager.default.fileExists(
             atPath: app.url.appendingPathComponent("Contents/_MASReceipt/receipt").path))
-        canRemove = app.verification?.stamp == stamp && app.verification?.current == true
-            && Self.isThirdParty(app) && app.url.path != Bundle.main.bundleURL.path
     }
 
     public static func isThirdParty(_ app: AppInfo) -> Bool {
