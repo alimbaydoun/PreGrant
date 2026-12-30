@@ -38,6 +38,8 @@ final class GuideTests: XCTestCase {
         XCTAssertFalse(camera.beforeLaunch)
         let mic = try XCTUnwrap(list.steps.first { $0.id == .microphone })
         XCTAssertTrue(mic.instructions.contains("Test microphone"))
+        XCTAssertTrue(mic.instructions.contains("records"))
+        XCTAssertTrue(mic.instructions.contains("plays"))
         XCTAssertTrue(mic.guided)
         XCTAssertFalse(mic.beforeLaunch)
         let other = try XCTUnwrap(list.steps.first { $0.id == .contacts })
@@ -60,7 +62,10 @@ final class GuideTests: XCTestCase {
                                (os(27), "Device Control and Data Access"), (os(27, 2), "Device Control and Data Access"),
                                (os(27, 3), "System & App Protection Override")] {
             let list = Guides.checklist(for: raycast, os: system)
-            let step = try XCTUnwrap(list.steps.first { $0.guided })
+            let step = try XCTUnwrap(list.steps.first { $0.id == .control || $0.id == .accessibility })
+            XCTAssertTrue(step.guided)
+            XCTAssertTrue(step.instructions.contains("Left Half"))
+            XCTAssertTrue(step.instructions.contains("Restore"))
             XCTAssertEqual(step.id, system.majorVersion < 27 ? .accessibility : .control)
             XCTAssertTrue(step.settingsPath.hasSuffix(name))
             XCTAssertTrue(step.optional)
@@ -77,11 +82,51 @@ final class GuideTests: XCTestCase {
                           evidence: [.accessibility: ["AX"], .control: ["post"], .input: ["listen"]])
         for system in [os(26), os(27, 3)] {
             let list = Guides.checklist(for: raycast, os: system)
-            XCTAssertEqual(list.steps.count, 2)
-            let control = try XCTUnwrap(list.steps.first { $0.guided })
+            XCTAssertEqual(list.steps.count, 4)
+            let control = try XCTUnwrap(list.steps.first { $0.id == .control || $0.id == .accessibility })
             XCTAssertEqual(Set(control.evidence), ["AX", "post"])
             XCTAssertEqual(list.steps.first { $0.id == .input }?.evidence, ["listen"])
         }
+    }
+
+    func testZoomOptionalRemoteControlAndDetectedFolders() throws {
+        let zoom = app(evidence: [.documents: ["meeting folder"], .downloads: ["chat"]])
+        let list = Guides.checklist(for: zoom, os: os(27, 3))
+        let remote = try XCTUnwrap(list.steps.first { $0.id == .control })
+        XCTAssertTrue(remote.guided && remote.optional)
+        XCTAssertTrue(remote.instructions.contains("In Meeting (Basic)"))
+        XCTAssertTrue(remote.instructions.contains("Remote control"))
+        XCTAssertFalse(list.steps.contains { $0.id == .desktop })
+        for permission in [Permission.documents, .downloads] {
+            let folder = try XCTUnwrap(list.steps.first { $0.id == permission })
+            XCTAssertTrue(folder.guided && folder.optional)
+            XCTAssertEqual(folder.evidence, zoom.evidence[permission])
+            XCTAssertTrue(folder.purpose.contains("chat"))
+            XCTAssertTrue(folder.purpose.contains("recording"))
+            XCTAssertTrue(folder.instructions.contains(folder.title))
+        }
+    }
+
+    func testRaycastDictationAndAppContextAreSeparateOptionalFeatures() throws {
+        let raycast = app("com.raycast.macos", "SY64MV22J9", "2.18.1.0")
+        let list = Guides.checklist(for: raycast)
+        let mic = try XCTUnwrap(list.steps.first { $0.id == .microphone })
+        XCTAssertTrue(mic.guided && mic.optional && !mic.beforeLaunch)
+        XCTAssertTrue(mic.instructions.contains("Get Started with Dictation"))
+        XCTAssertTrue(mic.instructions.contains("practice field"))
+        let screen = try XCTUnwrap(list.steps.first { $0.id == .screen })
+        XCTAssertTrue(screen.guided && screen.optional && screen.beforeLaunch)
+        XCTAssertTrue(screen.purpose.contains("App Context"))
+    }
+
+    func testLegacyGenericControlCluesShareOnePane() throws {
+        let generic = app("other", evidence: [.accessibility: ["AX"], .control: ["post"]])
+        for system in [os(15), os(26)] {
+            let list = Guides.checklist(for: generic, os: system)
+            XCTAssertEqual(list.steps.map(\.id), [.accessibility])
+            XCTAssertEqual(list.steps.first?.evidence, ["AX", "post"])
+        }
+        XCTAssertEqual(Guides.checklist(for: generic, os: os(27, 3)).steps.count, 2)
     }
 
     func testGeneralStepsHaveSafeSettingsAndUsefulCopy() throws {

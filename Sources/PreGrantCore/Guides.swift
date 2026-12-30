@@ -17,11 +17,11 @@ public enum Guides {
                                  os: OperatingSystemVersion = ProcessInfo.processInfo.operatingSystemVersion) -> Checklist {
         let control: Permission = os.majorVersion >= 27 ? .control : .accessibility
         let scoped = os.majorVersion > 27 || (os.majorVersion == 27 && os.minorVersion >= 3)
-        let (name, rules) = guide(for: app, control: control)
+        let (name, rules) = guide(for: app, control: control, os: os, scoped: scoped)
         var evidence = app.evidence
-        // Only fold the two clues when the guide identifies a single control feature.
+        // Older systems share one pane. On 27, only fold known control workflows.
         let other: Permission = control == .control ? .accessibility : .control
-        if rules[control] != nil, let additional = evidence.removeValue(forKey: other) {
+        if os.majorVersion < 27 || rules[control] != nil, let additional = evidence.removeValue(forKey: other) {
             evidence[control, default: []] += additional
         }
         let steps = Permission.allCases.compactMap { permission -> Step? in
@@ -31,9 +31,9 @@ public enum Guides {
             // The guide supplies the exact in-app trigger instead of the generic one.
             let instructions: String
             if let rule, !info.beforeLaunch {
-                instructions = rule.instructions + " Review any macOS request. If blocked, check the app in System Settings."
+                instructions = rule.instructions + " Review any macOS request."
             } else {
-                instructions = [rule?.instructions, info.instructions].compactMap { $0 }.joined(separator: " ")
+                instructions = [info.instructions, rule?.instructions].compactMap { $0 }.joined(separator: " ")
             }
             let url = info.anchor.flatMap {
                 URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_\($0)")
@@ -48,22 +48,35 @@ public enum Guides {
     }
 
     // Scanner supplies a verified team. Restrict each workflow to the reviewed release line.
-    private static func guide(for app: AppInfo, control: Permission) -> (String?, [Permission: Rule]) {
+    private static func guide(for app: AppInfo, control: Permission, os: OperatingSystemVersion,
+                              scoped: Bool) -> (String?, [Permission: Rule]) {
         func matches(_ pattern: String) -> Bool {
             app.version.range(of: pattern, options: .regularExpression) != nil
         }
         switch (app.bundleID, app.teamID) {
         // https://support.zoom.com/hc/en/article?id=zm_kb&sysparm_article=KB0062765
         // https://support.zoom.com/hc/en/article?id=zm_kb&sysparm_article=KB0061836
+        // https://support.zoom.com/hc/en/article?id=zm_kb&sysparm_article=KB0064868
+        // https://support.zoom.com/hc/en/article?id=zm_kb&sysparm_article=KB0065790
         case ("us.zoom.xos", "BJ4HAAB9B3") where matches(#"\A7\.3\.[0-9]+(?: \([0-9]+\))?\z"#):
-            return ("Zoom Workplace", [
+            var zoom: [Permission: Rule] = [
                 .microphone: Rule("Speak in meetings and check your input volume.",
-                                  "Sign in to Zoom. Click your profile picture → Settings → Audio → Test microphone. Speak and listen for playback.", optional: false),
+                                  "Sign in to Zoom. Click your profile picture → Settings → Audio → Test microphone. Zoom records your voice and plays it back.", optional: false),
                 .camera: Rule("Preview your video before joining a meeting.",
                               "Sign in to Zoom. Click your profile picture → Settings → Video & effects. Select your camera and check the preview.", optional: false),
                 .screen: Rule("Share a window or your desktop with meeting participants.",
-                              "For Zoom screen sharing, use the screen recording list.")
-            ])
+                              "During a Zoom meeting, open Share to review available windows. Cancel before sharing."),
+                control: Rule("Let a meeting participant control your keyboard and mouse. Skip this for ordinary screen sharing.",
+                              "In the Zoom web portal, check Settings → Meeting → In Meeting (Basic) → Remote control. Leave it off unless needed.")
+            ]
+            // The vendor documents file access, but the specific locations vary by user.
+            for folder in [Permission.desktop, .documents, .downloads, .networkVolumes, .removableVolumes]
+                where app.evidence[folder] != nil {
+                let title = details(folder, os: os, scoped: scoped).title
+                zoom[folder] = Rule("Share a file in chat or save a local recording.",
+                                    "Open the chat file picker or recording settings, then cancel. Under Files & Folders, expand Zoom and review only \(title).")
+            }
+            return ("Zoom Workplace", zoom)
         // https://obsproject.com/kb/macos-permissions-guide
         case ("com.obsproject.obs-studio", "2MMRE5MTB8") where matches(#"\A32\.2\.[0-9]+\z"#):
             let review = "In OBS Studio → Review App Permissions, choose "
@@ -76,10 +89,16 @@ public enum Guides {
                               "For background hotkeys, OBS Studio → Review App Permissions calls this Accessibility.")
             ])
         // https://manual.raycast.com/accessibility-permission
+        // https://manual.raycast.com/window-management
+        // https://manual.raycast.com/ai/dictation
         case ("com.raycast.macos", "SY64MV22J9") where matches(#"\A2\.18\.[0-9]+(?:\.[0-9]+)?\z"#):
             return ("Raycast", [
-                control: Rule("Move windows and expand snippets in other apps. Broad control can expose keystrokes and private data.",
-                              "Select Raycast itself. Raycast Agents is a separate app. Window Management across all apps may require broader control.")
+                control: Rule("Move windows and expand snippets. Broad control can expose keystrokes and private data.",
+                              "Select Raycast itself. Focus a spare window, run Left Half in Raycast, then run Restore."),
+                .microphone: Rule("Turn speech into text with Raycast Dictation.",
+                                  "Run Get Started with Dictation in Raycast. Say a short phrase in the practice field and check the text."),
+                .screen: Rule("App Context sends nearby text and the window title to the transcription model.",
+                              "Skip this for basic Dictation. Test App Context with a blank document.")
             ])
         default:
             return (nil, [:])
@@ -131,7 +150,7 @@ public enum Guides {
             let broad = permission == .control && os.majorVersion >= 27
             let title = broad ? (scoped ? "System & App Protection Override" : "Device Control and Data Access") : "Accessibility"
             let instructions = broad && scoped
-                ? manual + " Prefer Choose Apps and Ask First. Only override protections if you trust the app with all data and keystrokes. Review each warning before authenticating."
+                ? manual + " Prefer Choose Apps and Ask First. An override exposes all data and keystrokes."
                 : "Only allow control for an app you trust. " + add
             return Details(title, "accessibility", broad ? nil : "Accessibility",
                            "Read and control other apps, potentially including sensitive text.", instructions, beforeLaunch: true)
