@@ -1,0 +1,23 @@
+name: Bug report
+description: Report a scan, permission, update or recovery problem.
+labels: [bug]
+body:
+  - type: input
+    id: environment
+    attributes:
+      label: macOS and PreGrant versions
+      placeholder: macOS 26.1, PreGrant 1.0
+    validations:
+      required: true
+  - type: input
+    id: target
+    attributes:
+      label: App and version, if relevant
+      placeholder: OBS Studio 32.2.0
+  - type: textarea
+    id: reproduce
+    attributes:
+      label: How can we reproduce it?
+      description: Include the steps, the result you expected and what happened instead. Remove personal information from logs and screenshots.
+    validations:
+      required: true

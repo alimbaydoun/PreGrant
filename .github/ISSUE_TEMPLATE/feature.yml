@@ -1,0 +1,18 @@
+name: Feature request
+description: Suggest a workflow improvement or an app guide.
+labels: [enhancement]
+body:
+  - type: textarea
+    id: problem
+    attributes:
+      label: What interrupted your work?
+      description: Describe the task and which step caused trouble.
+    validations:
+      required: true
+  - type: textarea
+    id: outcome
+    attributes:
+      label: What should PreGrant do?
+      description: For an app guide, include the app version, permission and a link to the developer’s instructions if available.
+    validations:
+      required: true

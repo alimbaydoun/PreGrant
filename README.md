@@ -1,6 +1,8 @@
 # PreGrant
 
-Prepare permissions, troubleshoot access, uninstall an app or reinstall a fresh copy from one Mac utility. PreGrant looks for features that might ask for access and shows where to try them while you still have time to restart the app.
+Check Mac app permissions before a call, recording or presentation. PreGrant shows which features might ask for access and how to test them while you still have time to quit and reopen the app.
+
+[Website](https://alibaydoun.me/PreGrant/) · [Discussions](https://github.com/alimbaydoun/PreGrant/discussions) · [Report a bug or request a feature](https://github.com/alimbaydoun/PreGrant/issues/new/choose)
 
 **Free for macOS 15, 26 and 27.** Apple silicon and Intel. MIT license.
 
@@ -10,7 +12,9 @@ Prepare permissions, troubleshoot access, uninstall an app or reinstall a fresh 
 
 **Updates** appear in the PreGrant menu. Sparkle checks GitHub for new releases automatically. You choose when to install. Turn off **Check Automatically** for manual checks only. The updater sends no app inventory or permission results. [Verify a download](docs/RELEASE.md#verify-a-download).
 
-![Zoom screen sharing checklist in PreGrant](docs/Zoom.png)
+![PreGrant walks through Zoom screen recording, camera, microphone and the checklist overview](docs/PreGrant.gif)
+
+[View a still screenshot](docs/Zoom.png) · [Troubleshoot a permission](#reset-one-permission) · [Uninstall or reinstall an app](#uninstall-or-reinstall)
 
 ## Check an app
 
@@ -82,6 +86,8 @@ open dist/PreGrant.app
 Use `make dmg` for a local test image. See the [distribution and test checklist](docs/RELEASE.md) for release signing and provenance.
 
 ## Contribute
+
+[Read the contribution guide](CONTRIBUTING.md) to run a local build, improve an app guide or submit a change.
 
 [Design notes](docs/DESIGN.md) explain the setup flow. For each macOS release, recheck Settings labels, links and individual resets using disposable test accounts. For a new guide, include the vendor's instructions, signing team, bundle ID and tested version range in [Guides.swift](Sources/PreGrantCore/Guides.swift). Add tests for both matching and unfamiliar versions and keep optional features optional.
 
