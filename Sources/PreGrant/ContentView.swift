@@ -112,13 +112,16 @@ private struct InstalledApp: Identifiable {
         let locations = [URL(fileURLWithPath: "/Applications"),
                          fm.homeDirectoryForCurrentUser.appendingPathComponent("Applications"),
                          URL(fileURLWithPath: "/System/Applications")]
-        return locations.flatMap { directory in
-            (try? fm.contentsOfDirectory(at: directory, includingPropertiesForKeys: nil,
-                                         options: [.skipsHiddenFiles])) ?? []
+        var apps: [InstalledApp] = []
+        for directory in locations {
+            guard let files = try? fm.contentsOfDirectory(at: directory, includingPropertiesForKeys: nil,
+                                                         options: [.skipsHiddenFiles]) else { continue }
+            for url in files where url.pathExtension.lowercased() == "app" {
+                guard url.lastPathComponent != "PreGrant.app" else { continue }
+                apps.append(InstalledApp(id: url, name: url.deletingPathExtension().lastPathComponent))
+            }
         }
-        .filter { $0.pathExtension.lowercased() == "app" && $0.lastPathComponent != "PreGrant.app" }
-        .map { InstalledApp(id: $0, name: $0.deletingPathExtension().lastPathComponent) }
-        .sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending }
+        return apps.sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending }
     }
 }
 
