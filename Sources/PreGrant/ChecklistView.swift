@@ -42,7 +42,7 @@ struct ChecklistView: View {
                 }.help("Scan details and limitations").popover(isPresented: $showScan) {
                     VStack(alignment: .leading, spacing: 10) {
                         Text(model.guide == nil ? "General checklist" : "Built-in guide").font(.headline)
-                        Text(app.url.path).textSelection(.enabled)
+                        Text(verbatim: app.displayPath).textSelection(.enabled)
                         Text(app.bundleID ?? "Unknown app ID").foregroundStyle(.secondary)
                         ForEach(app.warnings, id: \.self) { Text($0).font(.callout) }
                         Button("Show in Finder") { NSWorkspace.shared.activateFileViewerSelecting([app.url]) }
@@ -80,14 +80,12 @@ struct ChecklistView: View {
             VStack(alignment: .leading, spacing: 12) {
                 HStack {
                     AppBadge(url: app.url, size: 36)
-                    Text(model.scanFailure != nil ? "Couldn’t scan this app" : (model.steps.isEmpty ? "No permission clues found" : model.displayName))
+                    Text(model.steps.isEmpty ? "No permission clues found" : model.displayName)
                         .font(.title2.bold()).lineLimit(2)
                 }
-                Text(model.scanFailure ?? "Try the features you use before starting work. Some permissions only appear when the app asks.")
+                Text("Try the features you use before starting work. Some permissions only appear when the app asks.")
                     .foregroundStyle(.secondary)
-                if model.scanFailure != nil {
-                    Button("Reinstall App…") { model.recover(.reinstall) }.disabled(!model.canRecover)
-                } else if !app.warnings.isEmpty {
+                if !app.warnings.isEmpty {
                     Button("Review scan limits") { showScan = true }.buttonStyle(.link)
                 }
                 ForEach(model.steps) { item in
@@ -119,8 +117,7 @@ struct ChecklistView: View {
                     Troubleshoot(model: model, app: app, item: nil)
                     Button("Privacy & Security") { model.openPrivacy() }
                     Spacer()
-                    if model.scanFailure == nil { launchButton }
-                    else { Button("Scan Again") { model.scan(app.url) } }
+                    launchButton
                 }.padding(.horizontal, 18).frame(height: 52)
             }.background(.bar)
         }
@@ -128,7 +125,7 @@ struct ChecklistView: View {
 
     private var launchButton: some View {
         Button(model.launchTitle) { model.openApp() }
-            .help(app.url.path).disabled(model.opening)
+            .help(app.displayPath).disabled(model.opening)
     }
 }
 
@@ -216,14 +213,47 @@ private struct Troubleshoot: View {
             }
             Button("Show in Finder") { NSWorkspace.shared.activateFileViewerSelecting([app.url]) }
             Button("Open Privacy & Security") { model.openPrivacy() }
-            if let item {
+            if let item, app.verification?.team != nil {
                 Button("Reset \(item.title)…") { model.confirmReset(item) }
             }
-            Divider()
-            Button("Reinstall App…") { model.recover(.reinstall) }.disabled(!model.canRecover)
-            Button("Uninstall App…") { model.recover(.uninstall) }.disabled(!model.canRecover)
+            if model.canRecover {
+                Divider()
+                Button("Reinstall App…") { model.recover(.reinstall) }
+                Button("Uninstall App…") { model.recover(.uninstall) }
+            }
         } label: {
             Label("Troubleshoot", systemImage: "ellipsis.circle")
         }.labelStyle(.iconOnly).menuStyle(.borderlessButton).fixedSize().help("Troubleshoot")
+    }
+}
+
+/// An untrusted bundle can supply clues, never instructions or a launch button.
+struct ScanOnlyView: View {
+    @ObservedObject var model: Coordinator
+    let app: AppInfo
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            VStack(alignment: .leading, spacing: 8) {
+                Label("Scan only", systemImage: "info.circle").font(.headline)
+                Text(model.scanFailure ?? "PreGrant couldn’t verify this copy in an Applications folder. Check its source before granting access.")
+                    .fixedSize(horizontal: false, vertical: true)
+                Text(verbatim: app.displayPath).textSelection(.enabled).foregroundStyle(.secondary)
+            }.padding(20)
+            Divider()
+            List(model.steps) { item in
+                Label(item.title, systemImage: item.symbol)
+                Text(item.purpose).foregroundStyle(.secondary)
+            }.overlay {
+                if model.steps.isEmpty { Text("No permission clues found").foregroundStyle(.secondary) }
+            }
+            Divider()
+            HStack {
+                Button("Show in Finder") { NSWorkspace.shared.activateFileViewerSelecting([app.url]) }
+                if model.canRecover { Button("Reinstall Help…") { model.recover(.reinstall) } }
+                Spacer()
+                Button("Scan Again") { model.scan(app.url) }
+            }.padding(16)
+        }
     }
 }

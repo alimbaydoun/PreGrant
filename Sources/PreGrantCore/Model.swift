@@ -9,7 +9,10 @@ public enum Permission: String, CaseIterable, Hashable, Identifiable, Sendable {
 
 public struct AppInfo: Sendable {
     public let url: URL
+    public internal(set) var verification: VerifiedCopy?
     public let name: String
+    public var filename: String { DisplayText.plain(url.lastPathComponent, limit: 255) }
+    public var displayPath: String { DisplayText.plain(url.path, limit: 1024) }
     public let bundleID: String?
     public let version: String
     public let teamID: String?
@@ -18,12 +21,12 @@ public struct AppInfo: Sendable {
     public init(url: URL, name: String, bundleID: String?, version: String, teamID: String?,
                 evidence: [Permission: [String]], warnings: [String]) {
         self.url = url
-        self.name = name
+        self.name = DisplayText.plain(name, limit: 64)
         self.bundleID = bundleID
-        self.version = version
+        self.version = DisplayText.plain(version, limit: 64)
         self.teamID = teamID
-        self.evidence = evidence
-        self.warnings = warnings
+        self.evidence = evidence.mapValues { $0.map { DisplayText.plain($0) } }
+        self.warnings = warnings.map { DisplayText.plain($0) }
     }
 }
 

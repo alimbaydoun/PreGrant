@@ -24,6 +24,8 @@ struct ContentView: View {
                     ProgressView("Checking app files…")
                     Button("Cancel") { model.home() }.keyboardShortcut(.cancelAction)
                 }.frame(maxWidth: .infinity, maxHeight: .infinity)
+            } else if let app = model.target, app.verification == nil {
+                ScanOnlyView(model: model, app: app)
             } else if let app = model.target {
                 ChecklistView(model: model, app: app)
             } else {
@@ -31,7 +33,7 @@ struct ContentView: View {
             }
         }
         .navigationTitle(model.target == nil ? "PreGrant" : model.displayName)
-        .navigationSubtitle(model.target == nil ? "Check app permissions" : model.target?.version ?? "")
+        .navigationSubtitle(model.target?.displayPath ?? "Check app permissions")
         .toolbar {
             if model.target != nil {
                 ToolbarItem(placement: .navigation) {
@@ -52,7 +54,7 @@ struct ContentView: View {
                         Text("Select an app here or drop one anywhere in this window. In Finder, use Services → Check with PreGrant.")
                         Text("PreGrant looks for clues on your Mac. Only the app can request certain permissions. You decide what to allow in macOS.")
                         Text("Opening Settings leaves access unverified. Mark a feature tested after you try it. Save your work before restarting an app.")
-                        Link("PreGrant on GitHub", destination: URL(string:"https://github.com/alimbaydoun/PreGrant")!)
+                        Link("PreGrant on github.com", destination: WebDestination.project.url)
                     }.fixedSize(horizontal: false, vertical: true).frame(width: 295).padding()
                 }
             }
@@ -70,13 +72,13 @@ struct ContentView: View {
             }
         }
         .onDrop(of: [UTType.fileURL], isTargeted: $hovering) { providers in
-            guard providers.count == 1, let first = providers.first, !model.resetting else {
+            guard providers.count == 1, let first = providers.first, !model.resetting, model.recovery == nil else {
                 model.message = "Drop one Mac app at a time."
                 return false
             }
             first.loadDataRepresentation(forTypeIdentifier: UTType.fileURL.identifier) { data, _ in
                 Task { @MainActor in
-                    guard let data, let url = URL(dataRepresentation:data,relativeTo:nil), url.isFileURL
+                    guard model.recovery == nil, let data, let url = URL(dataRepresentation:data,relativeTo:nil), url.isFileURL
                     else { model.message = "Drop an app from Finder or use Choose App."; return }
                     model.scan(url)
                 }
@@ -86,13 +88,13 @@ struct ContentView: View {
         .alert("PreGrant", isPresented: Binding(get:{ model.message != nil }, set:{ if !$0 { model.message = nil }})) {
             Button("OK") { model.message = nil }
         } message: { Text(model.message ?? "") }
-        .alert("Reset \(model.resetCandidate?.step.title ?? "permission") for \(model.target?.name ?? "this app")?",
+        .alert("Reset \(model.resetCandidate?.step.title ?? "permission") for \(model.target?.filename ?? "this app")?",
                isPresented: Binding(get:{ model.resetCandidate != nil }, set:{ if !$0 { model.resetCandidate = nil }}),
                presenting: model.resetCandidate) { item in
             Button("Reset",role:.destructive) { model.reset(item) }
             Button("Cancel",role:.cancel) {}
         } message: { _ in
-            Text("macOS will forget the previous choice for \(model.target?.bundleID ?? ""). Copies sharing that identifier may be affected. The app can ask again the next time it uses this feature.")
+            Text("\(model.target?.displayPath ?? "")\n\nmacOS will forget the previous choice for \(model.target?.bundleID ?? ""). Copies sharing that identifier may be affected. The app can ask again the next time it uses this feature.")
         }
     }
 }
@@ -141,7 +143,7 @@ private struct Applications: View {
                 Button { model.scan(app.id) } label: {
                     HStack(spacing: 10) {
                         AppBadge(url: app.id, size: 32)
-                        Text(app.name).fontWeight(.medium).lineLimit(1)
+                        Text(verbatim: DisplayText.plain(app.name)).fontWeight(.medium).lineLimit(1)
                         Spacer()
                         if app.id.deletingLastPathComponent().path != "/Applications" {
                             Text(app.id.deletingLastPathComponent().path.replacingOccurrences(
@@ -154,7 +156,7 @@ private struct Applications: View {
                         .background(.quaternary.opacity(highlighted == app.id ? 0.65 : 0),
                                     in: RoundedRectangle(cornerRadius: 6))
                 }
-                .buttonStyle(.plain).help("Check permissions for \(app.id.path)")
+                .buttonStyle(.plain).help("Check permissions for \(DisplayText.plain(app.id.path, limit: 1024))")
                 .onHover { highlighted = $0 ? app.id : nil }
             }
             .listStyle(.inset)

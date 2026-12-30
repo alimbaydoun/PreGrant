@@ -20,7 +20,7 @@ struct PreGrantApp: App {
                     .keyboardShortcut("o").disabled(coordinator.resetting)
             }
             CommandGroup(replacing: .help) {
-                Link("PreGrant on GitHub", destination: URL(string:"https://github.com/alimbaydoun/PreGrant")!)
+                Link("PreGrant on github.com", destination: WebDestination.project.url)
             }
         }
     }
@@ -42,7 +42,10 @@ final class Coordinator: NSObject, NSApplicationDelegate, ObservableObject {
     @Published var resetCandidate: PendingReset?
     @Published private(set) var opening = false
     @Published var filter = ""
-    var displayName: String { guide ?? target?.name ?? "App" }
+    var displayName: String {
+        guard let target else { return "App" }
+        return guide ?? (target.verification == nil ? target.filename : target.name)
+    }
     var launchTitle: String {
         let name = guide == "Zoom Workplace" ? "Zoom" : displayName
         return (isRunning ? "Show " : "Open ") + (name.count > 18 ? "App" : name)
@@ -149,7 +152,7 @@ final class Coordinator: NSObject, NSApplicationDelegate, ObservableObject {
             switch result {
             case .failure(let error):
                 guard original != nil else { message = error.localizedDescription; return }
-                scanFailure = error.localizedDescription
+                scanFailure = DisplayText.plain(error.localizedDescription)
                 target = AppInfo(url: url, name: url.deletingPathExtension().lastPathComponent,
                                  bundleID: nil, version: "", teamID: nil, evidence: [:],
                                  warnings: [error.localizedDescription])
@@ -188,48 +191,65 @@ final class Coordinator: NSObject, NSApplicationDelegate, ObservableObject {
         visiting = item.id
         // A click can arrive through accessibility while another app is already active.
         leftWindow = !NSApp.isActive
-        if let url = item.settingsURL, url.scheme == "x-apple.systempreferences",
-           NSWorkspace.shared.open(url) { return }
-        openPrivacy(continueStep: true)
+        openSettings(item.settingsURL ?? SettingsDestination.privacy)
     }
 
-    func openPrivacy(continueStep: Bool = false) {
-        if !continueStep { visiting = nil }
-        let url = URL(string: "x-apple.systempreferences:com.apple.preference.security")!
-        if !NSWorkspace.shared.open(url) {
-            visiting = nil
-            message = "Open System Settings → Privacy & Security and follow the path shown."
-        } else {
-            notice = "Follow the Settings path above, then return here to continue."
+    func openPrivacy() {
+        visiting = nil
+        openSettings(SettingsDestination.privacy)
+    }
+
+    private func openSettings(_ url: URL) {
+        guard target?.verification != nil, SettingsDestination.accepts(url), !opening else { return }
+        let original = token
+        opening = true
+        Task {
+            defer { if token == original { opening = false } }
+            do {
+                let settings = try await VerifiedCopy.systemApp(SettingsDestination.application,
+                                                                 id: "com.apple.systempreferences")
+                guard original == token, settings.current else { return }
+                let config = NSWorkspace.OpenConfiguration()
+                config.allowsRunningApplicationSubstitution = false
+                _ = try await NSWorkspace.shared.open([url], withApplicationAt: settings.url, configuration: config)
+            } catch {
+                guard original == token else { return }
+                visiting = nil
+                message = "Open System Settings → Privacy & Security and follow the path shown."
+            }
         }
     }
 
     func openApp() {
-        guard let app = target, scanFailure == nil, !opening, !resetting else { return }
+        guard let app = target, let proof = app.verification, stamp == proof.stamp, !opening, !resetting else { return }
         let original = token
         let selected = progress.current
+        let sheet = recovery?.id
         visiting = nil
         opening = true
         Task {
             defer { if original == token { opening = false } }
             do {
-                let fresh = try await Task.detached { try PreGrantCore.Scanner.scan(app.url) }.value
-                guard original == token, selected == progress.current else { return }
-                guard fresh.matchesSelection(app) else {
-                    message = "This app has changed. Choose it again to check the new copy."
-                    return
-                }
+                try await Task.detached { try proof.revalidate() }.value
+                guard original == token, selected == progress.current, recovery?.id == sheet else { return }
+                guard proof.current else { throw RecoveryTarget.Failure.changed }
                 let config = NSWorkspace.OpenConfiguration()
                 config.allowsRunningApplicationSubstitution = false
                 config.activates = true
                 _ = try await NSWorkspace.shared.openApplication(at: app.url, configuration: config)
                 guard original == token, selected == progress.current else { return }
                 notice = "Try the feature before marking it tested."
-            } catch { if original == token { message = error.localizedDescription } }
+            } catch {
+                guard original == token else { return }
+                recovery = nil
+                message = "Couldn’t verify or open this copy. Check the app again or use Finder."
+            }
         }
     }
 
     private func request(_ app: AppInfo, _ step: Step) throws -> ResetRequest {
+        guard let proof = app.verification, proof.team != nil, proof.current, stamp == proof.stamp
+        else { throw ResetRequest.Failure.uncertain }
         let copies = NSWorkspace.shared.urlsForApplications(withBundleIdentifier: app.bundleID ?? "")
         return try ResetRequest(app: app, permission: step.id, matches: copies)
     }
@@ -245,19 +265,19 @@ final class Coordinator: NSObject, NSApplicationDelegate, ObservableObject {
     func reset(_ candidate: PendingReset) {
         guard candidate.token == token, !opening else { return }
         let item = candidate.step
-        guard let target, item.id == progress.current, !resetting else { return }
+        guard let target, let proof = target.verification, item.id == progress.current, !resetting else { return }
         resetting = true
         visiting = nil
         Task {
             defer { resetting = false }
             do {
-                let fresh = try await Task.detached { try PreGrantCore.Scanner.scan(target.url) }.value
-                guard fresh.matchesSelection(target) else { throw ResetRequest.Failure.uncertain }
-                let args = try request(fresh, item).arguments
+                try await Task.detached { try proof.revalidate() }.value
+                let args = try request(target, item).arguments
                 let ok = try await Task.detached {
                     let proc = Process()
                     proc.executableURL = URL(fileURLWithPath: "/usr/bin/tccutil")
                     proc.arguments = args
+                    guard proof.current else { throw ResetRequest.Failure.uncertain }
                     try proc.run()
                     proc.waitUntilExit()
                     return proc.terminationReason == .exit && proc.terminationStatus == 0

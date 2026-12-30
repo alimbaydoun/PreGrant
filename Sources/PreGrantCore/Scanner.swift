@@ -21,14 +21,24 @@ public enum Scanner {
         guard info["CFBundlePackageType"] == nil || info.string("CFBundlePackageType") == "APPL" else {
             throw ScanFailure("This bundle is not a Mac application.")
         }
-        let team = scan.inspect(root, info: info, primary: true)
+        let before = InstallationStamp(url)
+        scan.inspect(root, info: info)
         scan.walk(root.appendingPathComponent("Contents"), depth: 0)
         try Task.checkCancellation()
-        return AppInfo(url: url, name: info.string("CFBundleDisplayName") ?? info.string("CFBundleName")
-                       ?? url.deletingPathExtension().lastPathComponent,
-                       bundleID: info.string("CFBundleIdentifier"),
-                       version: info.string("CFBundleShortVersionString") ?? info.string("CFBundleVersion") ?? "",
-                       teamID: team, evidence: scan.evidence, warnings: scan.warnings)
+        let version = info.string("CFBundleShortVersionString") ?? info.string("CFBundleVersion") ?? ""
+        let id = info.string("CFBundleIdentifier")
+        let signed = VerifiedCopy.inspect(url)
+        let verified = signed.flatMap { copy in
+            copy.stamp == before && copy.bundleID == id && copy.version == version
+                && copy.build == info.string("CFBundleVersion") ? copy : nil
+        }
+        try Task.checkCancellation()
+        var result = AppInfo(url: url, name: info.string("CFBundleDisplayName") ?? info.string("CFBundleName")
+                              ?? url.deletingPathExtension().lastPathComponent,
+                              bundleID: id, version: version, teamID: verified?.team,
+                              evidence: scan.evidence, warnings: scan.warnings)
+        result.verification = verified
+        return result
     }
 }
 
@@ -90,14 +100,13 @@ private final class Inspection {
         return info
     }
 
-    @discardableResult
-    func inspect(_ app: URL, info: Metadata, primary: Bool) -> String? {
+    func inspect(_ app: URL, info: Metadata) {
         for (key, permission) in Self.usage where info[key] != nil {
             record(permission, key, in: app)
         }
-        guard let name = info.string("CFBundleExecutable") else { return nil }
+        guard let name = info.string("CFBundleExecutable") else { return }
         let executable = app.appendingPathComponent("Contents/MacOS").appendingPathComponent(name)
-        guard inspectBinary(executable, component: app), !Task.isCancelled else { return nil }
+        guard inspectBinary(executable, component: app), !Task.isCancelled else { return }
 
         var code: SecStaticCode?
         var details: CFDictionary?
@@ -105,30 +114,13 @@ private final class Inspection {
               SecCodeCopySigningInformation(code, SecCSFlags(rawValue: kSecCSSigningInformation), &details) == errSecSuccess,
               let signing = details as? Metadata else {
             warn("Signing information was unavailable for \(app.lastPathComponent).")
-            return nil
+            return
         }
         if let entitlements = signing[kSecCodeInfoEntitlementsDict as String] as? Metadata {
             for (key, permission) in Self.entitlements where entitlements[key] as? Bool == true {
                 record(permission, key, in: app)
             }
         }
-        guard primary, !Task.isCancelled else { return nil }
-
-        // Only use a team for guides when the signature seals this identity and
-        // chains to Apple. Entitlements alone are merely static hints.
-        var requirement: SecRequirement?
-        guard let team = signing.string(kSecCodeInfoTeamIdentifier as String),
-              team.range(of: "^[A-Z0-9]{10}$", options: .regularExpression) != nil,
-              let id = info.string("CFBundleIdentifier"),
-              signing.string(kSecCodeInfoIdentifier as String) == id,
-              SecRequirementCreateWithString("anchor apple generic and certificate leaf[subject.OU] = \"\(team)\"" as CFString,
-                                             [], &requirement) == errSecSuccess, let requirement,
-              SecStaticCodeCheckValidity(code, SecCSFlags(rawValue: kSecCSCheckAllArchitectures |
-                kSecCSDoNotValidateResources | kSecCSRestrictSymlinks).union(.noNetworkAccess), requirement) == errSecSuccess else {
-            warn("Could not verify the signing team for \(app.lastPathComponent). Only static clues are available.")
-            return nil
-        }
-        return team
     }
 
     func walk(_ directory: URL, depth: Int) {
@@ -163,7 +155,7 @@ private final class Inspection {
             case DT_DIR:
                 if ["app", "xpc", "appex"].contains(child.pathExtension.lowercased()) {
                     remainingComponents -= 1
-                    do { inspect(child, info: try metadata(child), primary: false) }
+                    do { inspect(child, info: try metadata(child)) }
                     catch { warn(error.localizedDescription) }
                     otherDirectories.append(child.appendingPathComponent("Contents"))
                 } else if ["Helpers", "PlugIns", "XPCServices", "Library", "LoginItems", "LaunchServices"].contains(name) {

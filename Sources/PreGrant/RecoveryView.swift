@@ -21,8 +21,7 @@ struct RecoveryView: View {
     @State private var confirmTrash = false
     @State private var checking = true
     @State private var busy = false
-    @State private var tools: [ReviewTool: URL] = [:]
-    @State private var companion: URL?
+    @State private var tools: [ReviewTool: VerifiedCopy] = [:]
     @State private var missing = false
     @State private var replaced = false
     @State private var running = false
@@ -40,8 +39,8 @@ struct RecoveryView: View {
                 VStack(alignment: .leading, spacing: 3) {
                     Text(reinstall ? "Reinstall \(model.displayName)" : "Uninstall \(model.displayName)")
                         .font(.title2.bold()).lineLimit(2)
-                    Text(app.url.path).font(.callout).foregroundStyle(.secondary)
-                        .lineLimit(2).truncationMode(.middle).textSelection(.enabled)
+                    Text(verbatim: app.displayPath).font(.callout).foregroundStyle(.secondary)
+                        .fixedSize(horizontal: false, vertical: true).textSelection(.enabled)
                 }
             }.padding(20)
             Divider()
@@ -53,7 +52,7 @@ struct RecoveryView: View {
                     } else if replaced {
                         Text("The app at this location changed.").font(.headline)
                         Text("Check the new copy before starting work. PreGrant won’t open it.")
-                    } else if reinstall {
+                    } else if reinstall && target.canRemove {
                         Picker("Reinstall", selection: $clean) {
                             Text("Standard").tag(false)
                             Text("Clean").tag(true)
@@ -96,13 +95,13 @@ struct RecoveryView: View {
             }.padding(16)
         }
         .frame(width: 490, height: removal && reinstall ? 455 : 385)
-        .disabled(busy)
+        .disabled(busy || model.opening)
         .interactiveDismissDisabled()
-        .alert("Move \(model.displayName) to the Trash?", isPresented: $confirmTrash) {
+        .alert("Move \(app.filename) to the Trash?", isPresented: $confirmTrash) {
             Button("Move to Trash", role: .destructive) { removeAppOnly() }
             Button("Cancel", role: .cancel) {}
         } message: {
-            Text("Only \(app.url.path) will move. PreGrant leaves preferences, other files and privacy decisions alone.")
+            Text("Only \(app.displayPath) will move. PreGrant leaves preferences, other files and privacy decisions alone.")
         }
         .task {
             refresh()
@@ -126,22 +125,41 @@ struct RecoveryView: View {
             if source == .appStore {
                 Text("Open your account in the App Store to find previous purchases.")
             }
-            Button(source == .appStore ? "Open App Store" : "Visit \(url.host ?? "Developer")") {
-                if NSWorkspace.shared.open(url) { visitedSource = true }
-                else { feedback = "Couldn’t open \(url.absoluteString)." }
-            }.buttonStyle(.borderedProminent)
+            if source == .appStore {
+                Button("Open App Store") { showStore(url) }.buttonStyle(.borderedProminent)
+            } else if let website = WebDestination(rawValue: url.absoluteString) {
+                Button("Visit " + website.host) {
+                    if NSWorkspace.shared.open(website.url) { visitedSource = true }
+                    else { feedback = "Couldn’t open " + website.host + "." }
+                }.buttonStyle(.borderedProminent)
+            }
         } else {
             Text("Use the original installer or the developer’s official website. PreGrant couldn’t verify a download link for this app.")
-            Link("Redownload a Mac App Store purchase", destination: URL(string: "https://support.apple.com/en-us/102417")!)
+            Link("Redownload a purchase on support.apple.com", destination: WebDestination.purchases.url)
         }
         if !clean || missing {
             Text("After installing, return here to check permissions.").font(.callout).foregroundStyle(.secondary)
         }
     }
 
+    private func showStore(_ url: URL) {
+        busy = true
+        Task { @MainActor in
+            defer { busy = false }
+            do {
+                let store = try await VerifiedCopy.systemApp(url, id: "com.apple.AppStore")
+                guard store.current, model.recovery?.id == session.id else { return }
+                let config = NSWorkspace.OpenConfiguration()
+                config.allowsRunningApplicationSubstitution = false
+                _ = try await NSWorkspace.shared.openApplication(at: store.url, configuration: config)
+                visitedSource = true
+            } catch { feedback = "Open the App Store from the Apple menu." }
+        }
+    }
+
     private var preferredTool: ReviewTool? {
-        guard !multiple, !verifiedZoom, companion == nil else { return nil }
-        return ReviewTool.allCases.first { tools[$0] != nil }
+        guard !multiple, !verifiedZoom else { return nil }
+        return ReviewTool.enabled.first { tools[$0] != nil }
     }
 
     @ViewBuilder private var removalActions: some View {
@@ -155,8 +173,6 @@ struct RecoveryView: View {
         } else {
             if verifiedZoom {
                 Text("In Zoom, choose Zoom Workplace → Uninstall Zoom Workplace.")
-            } else if companion != nil {
-                Text("Use the matching uninstaller from the same developer.")
             } else if running {
                 Text("Save your work and quit the app to continue.")
             } else if multiple {
@@ -164,14 +180,12 @@ struct RecoveryView: View {
             } else if preferredTool == nil {
                 Text("Moving the app alone leaves settings behind. Check the developer’s instructions for a full cleanup.")
             } else {
-                Text("Confirm the app and related files in the cleaner before removal.")
+                Text("Review each file in the cleaner. Keep documents, shared data and Keychain entries.")
                     .font(.callout).foregroundStyle(.secondary)
             }
             HStack {
                 if verifiedZoom {
                     Button(model.launchTitle) { model.openApp() }.disabled(model.opening)
-                } else if let companion {
-                    Button("Show Uninstaller in Finder") { reveal(companion) }
                 } else if let tool = preferredTool, let url = tools[tool] {
                     reviewButton(tool, url)
                 } else {
@@ -179,13 +193,13 @@ struct RecoveryView: View {
                 }
                 Menu("Other Options") {
                     if !multiple {
-                        ForEach(ReviewTool.allCases, id: \.self) { tool in
+                        ForEach(ReviewTool.enabled, id: \.self) { tool in
                             if let url = tools[tool], tool != preferredTool {
                                 reviewButton(tool, url)
                             }
                         }
                     }
-                    if verifiedZoom || companion != nil || preferredTool != nil { trashButton }
+                    if verifiedZoom || preferredTool != nil { trashButton }
                     Button("Show App in Finder") { reveal(app.url) }
                 }.fixedSize()
             }
@@ -197,7 +211,7 @@ struct RecoveryView: View {
             .disabled(running)
     }
 
-    private func reviewButton(_ tool: ReviewTool, _ url: URL) -> some View {
+    private func reviewButton(_ tool: ReviewTool, _ url: VerifiedCopy) -> some View {
         Button("Review Files in \(tool.rawValue)…") { review(tool, at: url) }
             .disabled(running)
     }
@@ -235,20 +249,19 @@ struct RecoveryView: View {
     private func findOptions() async {
         defer { checking = false }
         guard target.canRemove else { return }
-        let candidate = target
-        companion = await Task.detached { candidate.companion() }.value
-        for tool in ReviewTool.allCases where tool.bundleID != app.bundleID {
-            let urls = NSWorkspace.shared.urlsForApplications(withBundleIdentifier: tool.bundleID)
-            for url in urls where !Task.isCancelled {
-                let parent = url.deletingLastPathComponent().path
-                guard parent == "/Applications" || parent == NSHomeDirectory() + "/Applications" else { continue }
-                if let info = await Task.detached(operation: { try? PreGrantCore.Scanner.scan(url) }).value,
-                   tool.accepts(info) {
-                    tools[tool] = url
-                    break
-                }
-            }
+        for tool in ReviewTool.enabled where tool.bundleID != app.bundleID {
+            guard let url = uniqueInstallation(tool), !Task.isCancelled else { continue }
+            let proof = await Task.detached { VerifiedCopy.inspect(url) }.value
+            if let proof, tool.accepts(proof), !Task.isCancelled { tools[tool] = proof }
         }
+    }
+
+    private func uniqueInstallation(_ tool: ReviewTool) -> URL? {
+        let urls = NSWorkspace.shared.urlsForApplications(withBundleIdentifier: tool.bundleID)
+        guard urls.count == 1, let url = urls.first,
+              NSRunningApplication.runningApplications(withBundleIdentifier: tool.bundleID)
+                .allSatisfy({ $0.bundleURL?.path == url.path }) else { return nil }
+        return url
     }
 
     private func reveal(_ url: URL) {
@@ -270,22 +283,23 @@ struct RecoveryView: View {
                     try candidate.validateRemoval(running: active, relatedFiles: related, copies: installed)
                 }.value
                 guard model.recovery?.id == session.id, !model.isRunning,
-                      InstallationStamp(app.url) == target.stamp else { throw RecoveryTarget.Failure.changed }
+                      app.verification?.current == true else { throw RecoveryTarget.Failure.changed }
                 try await action()
             } catch { feedback = error.localizedDescription }
         }
     }
 
-    private func review(_ tool: ReviewTool, at url: URL) {
+    private func review(_ tool: ReviewTool, at receiver: VerifiedCopy) {
         perform(related: true) {
-            let current = try await Task.detached { try PreGrantCore.Scanner.scan(url) }.value
-            guard tool.accepts(current), model.recovery?.id == session.id,
-                  !model.isRunning, InstallationStamp(app.url) == target.stamp,
-                  Set(copies().map { $0.resolvingSymlinksInPath().path }) == [app.url.path]
-            else { throw RecoveryTarget.Failure.changed }
+            try await Task.detached { try receiver.revalidate() }.value
+            guard tool.accepts(receiver), uniqueInstallation(tool) == receiver.url,
+                  model.recovery?.id == session.id, app.verification?.current == true,
+                  receiver.current else { throw RecoveryTarget.Failure.changed }
+            try RecoveryTarget.checkSelection(app: app, running: model.isRunning,
+                                               relatedFiles: true, copies: copies())
             let config = NSWorkspace.OpenConfiguration()
             config.allowsRunningApplicationSubstitution = false
-            _ = try await NSWorkspace.shared.open([app.url], withApplicationAt: url, configuration: config)
+            _ = try await NSWorkspace.shared.open([app.url], withApplicationAt: receiver.url, configuration: config)
             feedback = "Sent this copy to \(tool.rawValue) for review. Check the file list there."
         }
     }

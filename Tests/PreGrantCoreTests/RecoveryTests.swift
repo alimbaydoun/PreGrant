@@ -23,12 +23,13 @@ final class RecoveryTests: XCTestCase {
     func testToolIdentityAndVersionMustMatch() {
         let cleaner = ReviewTool.appCleaner
         let pear = ReviewTool.pearcleaner
-        XCTAssertTrue(cleaner.accepts(app(cleaner.bundleID, "X85ZX835W9", "3.7.0")))
-        XCTAssertTrue(pear.accepts(app(pear.bundleID, "BK8443AXLU", "5.4.3")))
-        XCTAssertFalse(cleaner.accepts(app(pear.bundleID, "X85ZX835W9", "3.7.0")))
-        XCTAssertFalse(cleaner.accepts(app(cleaner.bundleID, nil, "3.7.0")))
-        XCTAssertFalse(pear.accepts(app(pear.bundleID, "BK8443AXLU", "6.0.0")))
-        XCTAssertFalse(pear.accepts(app(pear.bundleID, "OTHER", "5.4.3")))
+        XCTAssertEqual(ReviewTool.enabled, [.appCleaner])
+        XCTAssertTrue(cleaner.qualified(team: "X85ZX835W9", version: "3.7.0", build: "4485"))
+        XCTAssertFalse(cleaner.qualified(team: nil, version: "3.7.0", build: "4485"))
+        XCTAssertFalse(cleaner.qualified(team: "OTHER", version: "3.7.0", build: "4485"))
+        XCTAssertFalse(cleaner.qualified(team: "X85ZX835W9", version: "3.7.0", build: "4486"))
+        XCTAssertFalse(cleaner.qualified(team: "X85ZX835W9", version: "3.8", build: "4485"))
+        XCTAssertFalse(pear.qualified(team: "BK8443AXLU", version: "5.4.3", build: "1"))
     }
 
     private func fixture() throws -> URL {
@@ -77,7 +78,7 @@ final class RecoveryTests: XCTestCase {
 
     func testRunningAmbiguousAndStaleTargetsFailClosed() throws {
         let target = RecoveryTarget(app: app(), stamp: try XCTUnwrap(InstallationStamp(try fixture())))
-        XCTAssertTrue(target.canRemove)
+        XCTAssertFalse(target.canRemove)
         XCTAssertThrowsError(try target.validateRemoval(running: true, relatedFiles: false, copies: [])) {
             XCTAssertEqual($0 as? RecoveryTarget.Failure, .running)
         }
@@ -87,7 +88,7 @@ final class RecoveryTests: XCTestCase {
             }
         }
         XCTAssertThrowsError(try target.validateRemoval(running: false, relatedFiles: false, copies: [])) {
-            XCTAssertEqual($0 as? RecoveryTarget.Failure, .changed)
+            XCTAssertEqual($0 as? RecoveryTarget.Failure, .unavailable)
         }
     }
 }

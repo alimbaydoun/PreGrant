@@ -38,7 +38,7 @@ public struct Preparation {
 
 public extension AppInfo {
     func matchesSelection(_ selection: AppInfo) -> Bool {
-        url == selection.url && bundleID == selection.bundleID && teamID == selection.teamID
+        verification == selection.verification && url == selection.url && bundleID == selection.bundleID && teamID == selection.teamID
             && name == selection.name && version == selection.version
     }
 }

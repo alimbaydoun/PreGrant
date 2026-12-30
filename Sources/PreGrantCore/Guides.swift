@@ -35,9 +35,7 @@ public enum Guides {
             } else {
                 instructions = info.instructions
             }
-            let url = info.anchor.flatMap {
-                URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_\($0)")
-            }
+            let url = info.anchor.flatMap(SettingsDestination.pane)
             return Step(permission: permission, title: info.title, symbol: info.symbol,
                         purpose: rule?.purpose ?? info.purpose, instructions: instructions,
                         practice: info.beforeLaunch ? rule?.instructions : nil,

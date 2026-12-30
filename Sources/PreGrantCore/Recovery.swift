@@ -55,9 +55,9 @@ public enum RecoverySource: Equatable, Sendable {
     public var download: URL? {
         // Never navigate to an arbitrary URL embedded in the selected bundle.
         switch self {
-        case .zoom: return URL(string: "https://zoom.us/download")
-        case .obs: return URL(string: "https://obsproject.com/download")
-        case .raycast: return URL(string: "https://www.raycast.com/")
+        case .zoom: return WebDestination.zoom.url
+        case .obs: return WebDestination.obs.url
+        case .raycast: return WebDestination.raycast.url
         case .appStore: return URL(fileURLWithPath: "/System/Applications/App Store.app")
         case .original: return nil
         }
@@ -75,15 +75,22 @@ public enum ReviewTool: String, CaseIterable, Sendable {
         }
     }
 
-    public func accepts(_ tool: AppInfo) -> Bool {
-        guard tool.bundleID == bundleID else { return false }
+    /// Only enable builds whose file review and cancellation have been checked.
+    public func accepts(_ copy: VerifiedCopy) -> Bool {
+        copy.bundleID == bundleID && copy.current
+            && qualified(team: copy.team, version: copy.version, build: copy.build)
+    }
+
+    func qualified(team: String?, version: String, build: String) -> Bool {
         switch self {
         case .appCleaner:
-            return tool.teamID == "X85ZX835W9" && ["3.7", "3.7.0"].contains(tool.version)
+            return team == "X85ZX835W9" && version == "3.7.0" && build == "4485"
         case .pearcleaner:
-            return tool.teamID == "BK8443AXLU" && tool.version == "5.4.3"
+            return false
         }
     }
+
+    public static let enabled: [ReviewTool] = [.appCleaner]
 }
 
 public struct RecoveryTarget: Sendable {
@@ -97,12 +104,8 @@ public struct RecoveryTarget: Sendable {
         self.stamp = stamp
         source = RecoverySource(app: app, hasReceipt: FileManager.default.fileExists(
             atPath: app.url.appendingPathComponent("Contents/_MASReceipt/receipt").path))
-        let roots = ["/Applications", FileManager.default.homeDirectoryForCurrentUser
-            .appendingPathComponent("Applications").path]
-        let url = app.url.standardizedFileURL
-        canRemove = roots.contains(url.deletingLastPathComponent().path)
-            && url.path == app.url.path && url.resolvingSymlinksInPath().path == url.path
-            && Self.isThirdParty(app) && url.path != Bundle.main.bundleURL.path
+        canRemove = app.verification?.stamp == stamp && app.verification?.current == true
+            && Self.isThirdParty(app) && app.url.path != Bundle.main.bundleURL.path
     }
 
     public static func isThirdParty(_ app: AppInfo) -> Bool {
@@ -123,27 +126,15 @@ public struct RecoveryTarget: Sendable {
     }
 
     public func validateRemoval(running: Bool, relatedFiles: Bool, copies: [URL]) throws {
-        guard canRemove else { throw Failure.unavailable }
+        try Self.checkSelection(app: app, running: running, relatedFiles: relatedFiles, copies: copies)
+        guard canRemove, let proof = app.verification, proof.stamp == stamp else { throw Failure.unavailable }
+        try proof.revalidate()
+    }
+
+    public static func checkSelection(app: AppInfo, running: Bool, relatedFiles: Bool, copies: [URL]) throws {
         guard !running else { throw Failure.running }
         if relatedFiles && Set(copies.map { $0.resolvingSymlinksInPath().path }) != [app.url.path] {
             throw Failure.duplicates
         }
-        guard stamp == InstallationStamp(app.url), try Scanner.scan(app.url).matchesSelection(app),
-              stamp == InstallationStamp(app.url) else { throw Failure.changed }
-    }
-
-    /// Only show a companion uninstaller with a matching developer signature and app-specific name.
-    public func companion() -> URL? {
-        guard canRemove, let team = app.teamID else { return nil }
-        let base = app.url.deletingPathExtension().lastPathComponent
-        let parent = app.url.deletingLastPathComponent()
-        let names = ["Uninstall \(base).app", "\(base) Uninstaller.app"]
-        for name in names {
-            let url = parent.appendingPathComponent(name)
-            guard let tool = try? Scanner.scan(url), tool.teamID == team,
-                  tool.bundleID != nil, tool.bundleID != app.bundleID else { continue }
-            return url
-        }
-        return nil
     }
 }
