@@ -34,6 +34,7 @@ public struct Step: Identifiable, Hashable, Sendable {
     public let symbol: String
     public let purpose: String
     public let instructions: String
+    public let practice: String?
     public let settingsPath: String
     public let settingsURL: URL?
     public let beforeLaunch: Bool

@@ -33,13 +33,14 @@ public enum Guides {
             if let rule, !info.beforeLaunch {
                 instructions = rule.instructions + " Review any macOS request."
             } else {
-                instructions = [info.instructions, rule?.instructions].compactMap { $0 }.joined(separator: " ")
+                instructions = info.instructions
             }
             let url = info.anchor.flatMap {
                 URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_\($0)")
             }
             return Step(permission: permission, title: info.title, symbol: info.symbol,
                         purpose: rule?.purpose ?? info.purpose, instructions: instructions,
+                        practice: info.beforeLaunch ? rule?.instructions : nil,
                         settingsPath: "System Settings → Privacy & Security → " + info.pane,
                         settingsURL: url, beforeLaunch: info.beforeLaunch, optional: rule?.optional ?? true,
                         guided: rule != nil, evidence: evidence[permission] ?? [])
@@ -130,7 +131,7 @@ public enum Guides {
     // https://support.apple.com/en-us/149699
     private static func details(_ permission: Permission, os: OperatingSystemVersion, scoped: Bool) -> Details {
         let capture = "Screen & System Audio Recording"
-        let add = "Find the app or click + and select the same copy. Review the switch and reopen the app if asked."
+        let add = "If the app is missing, click + and choose it. Review its switch."
         let manual = "Click + and select the app under Recently Requested or choose it from disk."
         func files(_ title: String, _ symbol: String, _ location: String) -> Details {
             Details(title, symbol, "FilesAndFolders", "Read or save files \(location).",
@@ -141,11 +142,11 @@ public enum Guides {
         case .screen:
             return Details("Screen Recording", "rectangle.on.rectangle", "ScreenCapture",
                            "Capture windows or your display, which may include private information.",
-                           "Use the screen and audio section. " + add, pane: capture, beforeLaunch: true)
+                           "Find the app under Screen & System Audio Recording. " + add, pane: capture, beforeLaunch: true)
         case .systemAudio:
             return Details("System Audio Only", "speaker.wave.2", "AudioCapture",
                            "Record audio playing on your Mac without sharing the screen.",
-                           "Use the audio-only section. " + add, pane: capture, beforeLaunch: true)
+                           "Find the app under System Audio Recording Only. " + add, pane: capture, beforeLaunch: true)
         case .accessibility, .control:
             let broad = permission == .control && os.majorVersion >= 27
             let title = broad ? (scoped ? "System & App Protection Override" : "Device Control and Data Access") : "Accessibility"

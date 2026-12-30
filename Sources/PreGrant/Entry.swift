@@ -1,0 +1,243 @@
+import AppKit
+import PreGrantCore
+import SwiftUI
+import UniformTypeIdentifiers
+
+@main
+struct PreGrantApp: App {
+    @NSApplicationDelegateAdaptor(Coordinator.self) var coordinator
+
+    var body: some Scene {
+        Window("PreGrant", id: "main") {
+            ContentView(model: coordinator)
+                .frame(minWidth: 715, minHeight: 465)
+        }
+        .windowResizability(.contentMinSize)
+        .defaultSize(width: 785, height: 525)
+        .commands {
+            CommandGroup(replacing: .newItem) {
+                Button("Choose App…") { coordinator.chooseApp() }
+                    .keyboardShortcut("o").disabled(coordinator.resetting)
+            }
+            CommandGroup(replacing: .help) {
+                Link("PreGrant on GitHub", destination: URL(string:"https://github.com/alimbaydoun/PreGrant")!)
+            }
+        }
+    }
+}
+
+@MainActor
+final class Coordinator: NSObject, NSApplicationDelegate, ObservableObject {
+    @Published private(set) var target: AppInfo?
+    @Published private(set) var steps: [Step] = []
+    @Published private(set) var guide: String?
+    @Published private(set) var loading = false
+    @Published private(set) var resetting = false
+    @Published var progress = Preparation(order: [], optional: [])
+    @Published var message: String?
+    struct PendingReset {
+        let step: Step
+        let token: UUID
+    }
+    @Published var resetCandidate: PendingReset?
+    @Published private(set) var opening = false
+    @Published var filter = ""
+    var displayName: String { guide ?? target?.name ?? "App" }
+    var launchTitle: String {
+        let name = guide == "Zoom Workplace" ? "Zoom" : displayName
+        return (isRunning ? "Show " : "Open ") + (name.count > 18 ? "App" : name)
+    }
+    @Published var notice: String?
+
+    var step: Step? { steps.first { $0.id == progress.current } }
+    var isRunning: Bool {
+        guard let target else { return false }
+        return NSWorkspace.shared.runningApplications.contains {
+            $0.bundleURL?.resolvingSymlinksInPath().path == target.url.resolvingSymlinksInPath().path
+        }
+    }
+
+    private var scanTask: Task<Void, Never>?
+    private var token = UUID()
+    private var visiting: Permission?
+    private var leftWindow = false
+
+    func applicationDidFinishLaunching(_ notification: Notification) {
+        NSApp.servicesProvider = self
+        NSUpdateDynamicServices()
+        NSApp.setActivationPolicy(.regular)
+        NSApp.activate()
+    }
+    func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { !resetting }
+
+    @objc func checkWithPreGrant(_ pasteboard: NSPasteboard, userData: String?,
+                                  error: AutoreleasingUnsafeMutablePointer<NSString?>) {
+        guard let urls = pasteboard.readObjects(forClasses: [NSURL.self],
+              options: [.urlReadingFileURLsOnly: true]) as? [URL], urls.count == 1, let url = urls.first,
+              url.pathExtension.lowercased() == "app", !resetting else {
+            error.pointee = "Select one Mac app and wait for any reset to finish."
+            return
+        }
+        scan(url)
+        NSApp.activate(ignoringOtherApps: true)
+        NSApp.windows.first(where: { $0.canBecomeMain })?.makeKeyAndOrderFront(nil)
+    }
+
+    func chooseApp() {
+        let panel = NSOpenPanel()
+        panel.allowedContentTypes = [.applicationBundle]
+        panel.canChooseDirectories = false
+        panel.treatsFilePackagesAsDirectories = false
+        panel.directoryURL = URL(fileURLWithPath: "/Applications")
+        panel.prompt = "Check Permissions"
+        if panel.runModal() == .OK, let url = panel.url { scan(url) }
+    }
+
+    func home() {
+        guard !resetting else { return }
+        token = UUID()
+        scanTask?.cancel()
+        target = nil
+        loading = false
+        steps = []
+        guide = nil
+        progress = Preparation(order: [], optional: [])
+        visiting = nil
+        resetCandidate = nil
+        opening = false
+        notice = nil
+        message = nil
+    }
+
+    func scan(_ url: URL) {
+        guard !resetting else { return }
+        home()
+        loading = true
+        scanTask = Task {
+            let worker = Task.detached(priority: .userInitiated) {
+                Result { try PreGrantCore.Scanner.scan(url) }
+            }
+            let result = await withTaskCancellationHandler(operation: { await worker.value },
+                                                          onCancel: { worker.cancel() })
+            guard !Task.isCancelled else { return }
+            loading = false
+            switch result {
+            case .failure(let error): message = error.localizedDescription
+            case .success(let app):
+                let list = Guides.checklist(for: app)
+                target = app
+                guide = list.guideName
+                steps = list.steps
+                progress = Preparation(steps: steps)
+            }
+        }
+    }
+
+    func select(_ permission: Permission?) {
+        notice = nil
+        visiting = nil
+        progress.current = permission
+    }
+    func advance(_ status: Preparation.Status) {
+        visiting = nil
+        notice = nil
+        progress.advance(status)
+    }
+
+    func applicationDidResignActive(_ notification: Notification) {
+        if visiting != nil { leftWindow = true }
+    }
+
+    func applicationDidBecomeActive(_ notification: Notification) {
+        guard leftWindow, let visiting, progress.current == visiting else { return }
+        leftWindow = false
+        advance(.opened)
+    }
+
+    func showSettings(_ item: Step) {
+        visiting = item.id
+        leftWindow = false
+        if let url = item.settingsURL, url.scheme == "x-apple.systempreferences",
+           NSWorkspace.shared.open(url) { return }
+        openPrivacy(continueStep: true)
+    }
+
+    func openPrivacy(continueStep: Bool = false) {
+        if !continueStep { visiting = nil }
+        let url = URL(string: "x-apple.systempreferences:com.apple.preference.security")!
+        if !NSWorkspace.shared.open(url) {
+            visiting = nil
+            message = "Open System Settings → Privacy & Security and follow the path shown."
+        } else {
+            notice = "Follow the Settings path above, then return here to continue."
+        }
+    }
+
+    func openApp() {
+        guard let app = target, !opening, !resetting else { return }
+        let original = token
+        let selected = progress.current
+        visiting = nil
+        opening = true
+        Task {
+            defer { if original == token { opening = false } }
+            do {
+                let fresh = try await Task.detached { try PreGrantCore.Scanner.scan(app.url) }.value
+                guard original == token, selected == progress.current else { return }
+                guard fresh.matchesSelection(app) else {
+                    message = "This app has changed. Choose it again to check the new copy."
+                    return
+                }
+                let config = NSWorkspace.OpenConfiguration()
+                config.allowsRunningApplicationSubstitution = false
+                config.activates = true
+                _ = try await NSWorkspace.shared.openApplication(at: app.url, configuration: config)
+                guard original == token, selected == progress.current else { return }
+                notice = "Try the feature before marking it tested."
+            } catch { if original == token { message = error.localizedDescription } }
+        }
+    }
+
+    private func request(_ app: AppInfo, _ step: Step) throws -> ResetRequest {
+        let copies = NSWorkspace.shared.urlsForApplications(withBundleIdentifier: app.bundleID ?? "")
+        return try ResetRequest(app: app, permission: step.id, matches: copies)
+    }
+
+    func confirmReset(_ step: Step) {
+        guard let target, !opening, !resetting else { return }
+        do {
+            _ = try request(target, step)
+            resetCandidate = PendingReset(step: step, token: token)
+        } catch { message = error.localizedDescription }
+    }
+
+    func reset(_ candidate: PendingReset) {
+        guard candidate.token == token, !opening else { return }
+        let item = candidate.step
+        guard let target, item.id == progress.current, !resetting else { return }
+        resetting = true
+        visiting = nil
+        Task {
+            defer { resetting = false }
+            do {
+                let fresh = try await Task.detached { try PreGrantCore.Scanner.scan(target.url) }.value
+                guard fresh.matchesSelection(target) else { throw ResetRequest.Failure.uncertain }
+                let args = try request(fresh, item).arguments
+                let ok = try await Task.detached {
+                    let proc = Process()
+                    proc.executableURL = URL(fileURLWithPath: "/usr/bin/tccutil")
+                    proc.arguments = args
+                    try proc.run()
+                    proc.waitUntilExit()
+                    return proc.terminationReason == .exit && proc.terminationStatus == 0
+                }.value
+                if ok {
+                    progress.clear(item.id)
+                    notice = "Reset request completed. Try the feature again to request access."
+                } else {
+                    message = "macOS couldn’t reset this permission. Review it in System Settings."
+                }
+            } catch { message = error.localizedDescription }
+        }
+    }
+}
