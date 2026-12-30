@@ -6,7 +6,7 @@ Prepare permissions, troubleshoot access, uninstall an app or reinstall a fresh 
 
 ## Install
 
-Open the DMG from [GitHub Releases](https://github.com/alimbaydoun/PreGrant/releases), drag PreGrant into Applications and open it there.
+[Download PreGrant 1.0](https://github.com/alimbaydoun/PreGrant/releases/download/v1.0/PreGrant-1.0.dmg). Open the DMG, drag PreGrant into Applications and open it there. [Release notes](https://github.com/alimbaydoun/PreGrant/releases/tag/v1.0)
 
 **Updates** appear in the PreGrant menu. Sparkle checks GitHub for new releases automatically. You choose when to install. Turn off **Check Automatically** for manual checks only. The updater sends no app inventory or permission results. [Verify a download](docs/RELEASE.md#verify-a-download).
 
