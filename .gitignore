@@ -1,0 +1,12 @@
+.build/
+.swiftpm/
+.superpowers/
+.DS_Store
+dist/
+DerivedData/
+*.xcuserstate
+xcuserdata/
+*.p12
+*.p8
+*.key
+.env*
